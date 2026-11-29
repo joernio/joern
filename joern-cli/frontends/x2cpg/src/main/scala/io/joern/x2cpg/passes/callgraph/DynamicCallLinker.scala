@@ -2,6 +2,7 @@ package io.joern.x2cpg.passes.callgraph
 
 import io.joern.x2cpg.Defines.DynamicCallUnknownFullName
 import io.shiftleft.codepropertygraph.generated.DispatchTypes
+import io.shiftleft.codepropertygraph.generated.Languages
 import io.shiftleft.codepropertygraph.generated.EdgeTypes
 import io.shiftleft.codepropertygraph.generated.PropertyNames
 import io.shiftleft.codepropertygraph.generated.Cpg
@@ -43,6 +44,13 @@ class DynamicCallLinker(cpg: Cpg) extends CpgPass(cpg) {
   // For linking loose method stubs that cannot be resolved by crawling parent types
   private val methodMap = mutable.Map.empty[String, Method]
 
+  // A C/C++ frontend binds a method that its class does not hold as an AST child (a member defined out of line), and
+  // binds an override under the overridden method's signature where its own differs (an override of a member of a
+  // class template instance), and its signatures may hold a `:`. For other frontends only a class's AST-child methods
+  // count, and a call's full name is cut at its last `:`.
+  private lazy val isC: Boolean =
+    cpg.metaData.language.exists(language => language == Languages.NEWC || language == Languages.C)
+
   private def initMaps(): Unit = {
     cpg.typeDecl.foreach { typeDecl =>
       typeMap += (typeDecl.fullName -> typeDecl)
@@ -64,7 +72,14 @@ class DynamicCallLinker(cpg: Cpg) extends CpgPass(cpg) {
     // func ptrs implementing N for C and its subclasses
     for {
       typeDecl <- cpg.typeDecl
-      method   <- typeDecl._methodViaAstOut
+      // a method defined outside its type's declaration (a C++ member defined out of line) is bound there, not its AST child
+      method <- typeDecl._methodViaAstOut ++ typeDecl.bindsOut.flatMap(_.refOut).collectAll[Method].filter { bound =>
+        // its own method, not an inherited or external one that its vtable lists; a binding may have no REF
+        isC && !bound.isExternal && bound.fullName.startsWith(s"${typeDecl.fullName}.") && !bound._astIn.exists {
+          case _: TypeDecl => true
+          case _           => false
+        }
+      }
     } {
       val methodName = method.fullName
       val candidates = allSubclasses(typeDecl.fullName).flatMap { staticLookup(_, method) }
@@ -141,6 +156,14 @@ class DynamicCallLinker(cpg: Cpg) extends CpgPass(cpg) {
           .and(_.signatureExact(method.signature))
           .map(_.fullName)
           .headOption
+          // an override whose own signature differs from the overridden method's (in C++, an override of a member of a
+          // class template instance) is bound under the overridden method's name and signature
+          .orElse(
+            (if (isC) sc.bindsOut else Iterator.empty)
+              .filter(binding => binding.name == method.name && binding.signature == method.signature)
+              .map(_.methodFullName)
+              .find(methodMap.contains)
+          )
       case None => None
     }
   }
@@ -148,9 +171,13 @@ class DynamicCallLinker(cpg: Cpg) extends CpgPass(cpg) {
   private def resolveCallInSuperClasses(call: Call): Boolean = {
     if (!call.methodFullName.contains(":")) return false
     def split(str: String, n: Int) = (str.take(n), str.drop(n + 1))
-    val (fullName, signature)      = split(call.methodFullName, call.methodFullName.lastIndexOf(":"))
-    val typeDeclFullName           = fullName.replace(s".${call.name}", "")
-    val candidateInheritedMethods  =
+    // the signature may hold a `:` of its own (a C++ conditional in a template argument)
+    val (fullName, signature) =
+      if (isC && call.signature.nonEmpty && call.methodFullName.endsWith(s":${call.signature}")) {
+        (call.methodFullName.stripSuffix(s":${call.signature}"), call.signature)
+      } else split(call.methodFullName, call.methodFullName.lastIndexOf(":"))
+    val typeDeclFullName          = fullName.replace(s".${call.name}", "")
+    val candidateInheritedMethods =
       cpg.typeDecl
         .fullNameExact(allSuperClasses(typeDeclFullName).toIndexedSeq*)
         .astChildren
