@@ -2,6 +2,7 @@ package io.joern.c2cpg.passes.ast
 
 import io.joern.c2cpg.parser.FileDefaults
 import io.joern.c2cpg.testfixtures.C2CpgSuite
+import io.shiftleft.codepropertygraph.generated.Cpg
 import io.shiftleft.codepropertygraph.generated.DispatchTypes
 import io.shiftleft.semanticcpg.language.*
 
@@ -214,6 +215,71 @@ class VirtualDispatchTests extends C2CpgSuite(FileDefaults.CppExt) {
         call.methodFullName shouldBe "Derived.alsoOrdinary:void()"
         call.dispatchType shouldBe DispatchTypes.STATIC_DISPATCH
       }
+    }
+  }
+
+  "A virtual call through a class that inherits the method" should {
+    def callees(cpg: Cpg, callCode: String): List[String] =
+      cpg.call.codeExact(callCode).callee.fullName.l.sorted
+
+    "reach the inherited method and its overrides in the receiver's subclasses, not in the base's other subclasses" in {
+      val cpg = code("""
+          |struct B { virtual void v(int); };
+          |struct D : B {};
+          |struct E : B { void v(int); };
+          |struct F : D { void v(int); };
+          |void use(D *pd) { pd->v(2); }
+          |""".stripMargin)
+      callees(cpg, "pd->v(2)") shouldBe List("B.v:void(int)", "F.v:void(int)")
+    }
+
+    "reach overrides at any depth and through each base, and stay with its own overrides where its class overrides" in {
+      val cpg = code("""
+          |struct B { virtual void v(int n) {} void s(int n) {} };
+          |struct D : B {};
+          |struct E : B { void v(int n) override {} };
+          |struct F : D { void v(int n) override {} };
+          |struct G : F { void v(int n) override {} };
+          |struct Other { virtual void o() {} };
+          |struct M : D, Other { void v(int n) override {} };
+          |void viaD(D *pd) { pd->v(2); }
+          |void viaF(F *pf) { pf->v(3); }
+          |void viaB(B *pb) { pb->v(4); }
+          |void viaStatic(D *pd) { pd->s(5); }
+          |""".stripMargin)
+      callees(cpg, "pd->v(2)") shouldBe List("B.v:void(int)", "F.v:void(int)", "G.v:void(int)", "M.v:void(int)")
+      callees(cpg, "pf->v(3)") shouldBe List("F.v:void(int)", "G.v:void(int)")
+      callees(cpg, "pb->v(4)") shouldBe
+        List("B.v:void(int)", "E.v:void(int)", "F.v:void(int)", "G.v:void(int)", "M.v:void(int)")
+      inside(cpg.call.codeExact("pd->s(5)").l) { case List(call) =>
+        call.dispatchType shouldBe DispatchTypes.STATIC_DISPATCH
+        call.callee.l should have size 1
+      }
+    }
+
+    "reach the method of the nearest superclass that defines it, not the methods that one overrides" in {
+      val cpg = code("""
+          |struct B { virtual void v(int n) {} };
+          |struct C : B { void v(int n) override {} };
+          |struct D : C {};
+          |struct E : D { void v(int n) override {} };
+          |void viaD(D *pd) { pd->v(2); }
+          |""".stripMargin)
+      callees(cpg, "pd->v(2)") shouldBe List("C.v:void(int)", "E.v:void(int)")
+    }
+
+    "reach the base's method and the overrides where they are defined outside their classes" in {
+      val cpg = code("""
+          |struct B { virtual void v(int); };
+          |struct D : B {};
+          |struct E : B { void v(int) override; };
+          |struct F : D { void v(int) override; };
+          |void B::v(int) {}
+          |void E::v(int) {}
+          |void F::v(int) {}
+          |void use(D *pd) { pd->v(2); }
+          |""".stripMargin)
+      callees(cpg, "pd->v(2)") shouldBe List("B.v:void(int)", "F.v:void(int)")
     }
   }
 }

@@ -37,8 +37,7 @@ class DynamicCallLinker(cpg: Cpg) extends CpgPass(cpg) {
   // the best interest of reproducibility during debugging.
   private val validM = mutable.Map.empty[String, mutable.LinkedHashSet[String]]
   // Used for dynamic programming as subtree's don't need to be recalculated later
-  private val subclassCache   = mutable.Map.empty[String, mutable.LinkedHashSet[String]]
-  private val superclassCache = mutable.Map.empty[String, mutable.LinkedHashSet[String]]
+  private val subclassCache = mutable.Map.empty[String, mutable.LinkedHashSet[String]]
   // Used for O(1) lookups on methods that will work without indexManager
   private val typeMap = mutable.Map.empty[String, TypeDecl]
   // For linking loose method stubs that cannot be resolved by crawling parent types
@@ -103,11 +102,6 @@ class DynamicCallLinker(cpg: Cpg) extends CpgPass(cpg) {
   private def allSubclasses(typDeclFullName: String): mutable.LinkedHashSet[String] =
     inheritanceTraversal(typDeclFullName, subclassCache, inSuperDirection = false)
 
-  /** Recursively returns all the super-types of the given type declaration. Does account for circular hierarchies.
-    */
-  private def allSuperClasses(typDeclFullName: String): mutable.LinkedHashSet[String] =
-    inheritanceTraversal(typDeclFullName, superclassCache, inSuperDirection = true)
-
   private def inheritanceTraversal(
     typDeclFullName: String,
     cache: mutable.Map[String, mutable.LinkedHashSet[String]],
@@ -148,24 +142,49 @@ class DynamicCallLinker(cpg: Cpg) extends CpgPass(cpg) {
 
   /** Returns the method from a sub-class implementing a method for the given subclass.
     */
-  private def staticLookup(subclass: String, method: Method): Option[String] = {
+  private def staticLookup(subclass: String, method: Method): Option[String] =
+    staticLookup(subclass, method.name, method.signature)
+
+  /** Returns the class's method of the given name and signature: its own, or in C and C++ the one it binds.
+    */
+  private def staticLookup(subclass: String, name: String, signature: String): Option[String] = {
     typeMap.get(subclass) match {
       case Some(sc) =>
         sc._methodViaAstOut
-          .nameExact(method.name)
-          .and(_.signatureExact(method.signature))
+          .nameExact(name)
+          .and(_.signatureExact(signature))
           .map(_.fullName)
           .headOption
           // an override whose own signature differs from the overridden method's (in C++, an override of a member of a
           // class template instance) is bound under the overridden method's name and signature
           .orElse(
             (if (isC) sc.bindsOut else Iterator.empty)
-              .filter(binding => binding.name == method.name && binding.signature == method.signature)
+              .filter(binding => binding.name == name && binding.signature == signature)
               .map(_.methodFullName)
               .find(methodMap.contains)
           )
       case None => None
     }
+  }
+
+  /** Returns the methods of the given name and signature that the class inherits: on each path up the hierarchy, the
+    * method of the first superclass that defines one. A method that such a superclass overrides is not one.
+    */
+  private def nearestInheritedMethods(typeDeclFullName: String, name: String, signature: String): List[String] = {
+    val visited                                = mutable.Set(typeDeclFullName)
+    def lookup(fullName: String): List[String] =
+      typeMap
+        .get(fullName)
+        .toList
+        .flatMap(_._typeViaInheritsFromOut.referencedTypeDecl.fullName)
+        .filter(visited.add)
+        .flatMap { superClass =>
+          staticLookup(superClass, name, signature) match {
+            case Some(method) => List(method)
+            case None         => lookup(superClass)
+          }
+        }
+    lookup(typeDeclFullName).distinct
   }
 
   private def resolveCallInSuperClasses(call: Call): Boolean = {
@@ -176,23 +195,16 @@ class DynamicCallLinker(cpg: Cpg) extends CpgPass(cpg) {
       if (isC && call.signature.nonEmpty && call.methodFullName.endsWith(s":${call.signature}")) {
         (call.methodFullName.stripSuffix(s":${call.signature}"), call.signature)
       } else split(call.methodFullName, call.methodFullName.lastIndexOf(":"))
-    val typeDeclFullName          = fullName.replace(s".${call.name}", "")
-    val candidateInheritedMethods =
-      cpg.typeDecl
-        .fullNameExact(allSuperClasses(typeDeclFullName).toIndexedSeq*)
-        .astChildren
-        .isMethod
-        .nameExact(call.name)
-        .and(_.signatureExact(signature))
-        .fullName
-        .l
+    val typeDeclFullName = fullName.replace(s".${call.name}", "")
+    // The receiver's class defines the method: its targets are the method and its overrides in the class's subclasses,
+    // which `validM` holds. A method of a superclass that it overrides is not one.
+    if (validM.contains(call.methodFullName)) return true
+    // The receiver's class inherits the method: the targets are the method of the nearest superclasses that define it
+    // and its overrides in the receiver's class's subclasses, not those in the superclasses' other subclasses.
+    val candidateInheritedMethods = nearestInheritedMethods(typeDeclFullName, call.name, signature)
     if (candidateInheritedMethods.nonEmpty) {
-      validM.put(
-        call.methodFullName,
-        validM.getOrElse(call.methodFullName, mutable.LinkedHashSet.empty) ++ mutable.LinkedHashSet.from(
-          candidateInheritedMethods
-        )
-      )
+      val overrides = allSubclasses(typeDeclFullName).toList.flatMap(staticLookup(_, call.name, signature))
+      validM.put(call.methodFullName, mutable.LinkedHashSet.from(candidateInheritedMethods ++ overrides))
       true
     } else {
       false
