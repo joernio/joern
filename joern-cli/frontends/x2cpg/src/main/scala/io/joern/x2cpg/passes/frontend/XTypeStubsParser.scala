@@ -1,7 +1,7 @@
 package io.joern.x2cpg.passes.frontend
 
 import io.joern.x2cpg.X2CpgConfig
-import scopt.OParser
+import scopt.{DefaultOParserSetup, OParser}
 
 import java.nio.file.Paths
 
@@ -9,6 +9,29 @@ import java.nio.file.Paths
   *   path to file containing stubs of known types
   */
 case class XTypeStubsParserConfig(typeStubsFilePath: Option[String] = None)
+
+object XTypeStubsParserConfig {
+
+  /** Extracts the type stubs options from a command line that is shared with a frontend. Options this parser does not
+    * know belong to the frontend and are ignored.
+    */
+  def parse(cmdLineArgs: Seq[String]): XTypeStubsParserConfig = {
+    OParser
+      .parse(
+        XTypeStubsParser.parserOptions2,
+        cmdLineArgs,
+        XTypeStubsParserConfig(),
+        new DefaultOParserSetup {
+          override def errorOnUnknownArgument = false
+        }
+      )
+      .getOrElse(
+        throw new RuntimeException(
+          s"unable to parse XTypeStubsParserConfig from commandline arguments ${cmdLineArgs.mkString(" ")}"
+        )
+      )
+  }
+}
 
 trait TypeStubsParserConfig { this: X2CpgConfig[?] =>
 

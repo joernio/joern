@@ -37,6 +37,17 @@ class PostProcessingLayerTests extends AnyWordSpec with Matchers {
       }
     }
 
+    "ignore frontend arguments the PHP post-processing layer does not know" in {
+      val frontendArgs = FrontendConfig().withArgs(Seq("--exclude-regex", "vendor/.*"))
+      val cpg          = Cpg.empty
+      new MetaDataPass(cpg, Languages.PHP, root.toString).createAndApply()
+
+      PhpCpgGenerator(frontendArgs, root).applyPostProcessingPasses(cpg)
+
+      Overlays.appliedOverlays(cpg) shouldBe List("php2cpg-postprocessing")
+      cpg.close()
+    }
+
     "leave the CPG alone for a frontend without a post-processing layer" in {
       val cpg = Cpg.empty
       new MetaDataPass(cpg, Languages.C, root.toString).createAndApply()
