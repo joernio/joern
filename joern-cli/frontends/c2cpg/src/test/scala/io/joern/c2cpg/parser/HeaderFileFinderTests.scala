@@ -16,7 +16,7 @@ class HeaderFileFinderTests extends AnyWordSpec with Matchers {
       FileUtil.usingTemporaryDirectory("headerFileFinder") { dir =>
         Files.writeString(dir / "foo.h", "#pragma once")
         val finder = new HeaderFileFinder(Config().withInputPath(dir.toString))
-        finder.find("/some/unresolved/path/bar.h") shouldBe None
+        finder.find("bar.h", Some((dir / "src" / "x.c").toString)) shouldBe None
       }
     }
 
@@ -25,7 +25,7 @@ class HeaderFileFinderTests extends AnyWordSpec with Matchers {
         val header = dir / "foo.h"
         Files.writeString(header, "#pragma once")
         val finder = new HeaderFileFinder(Config().withInputPath(dir.toString))
-        finder.find("/some/unresolved/path/foo.h") shouldBe Some(header.toString)
+        finder.find("foo.h", Some((dir / "src" / "x.c").toString)) shouldBe Some(header.toString)
       }
     }
 
@@ -41,12 +41,12 @@ class HeaderFileFinderTests extends AnyWordSpec with Matchers {
         Files.writeString(headerB, "#pragma once")
 
         val finder = new HeaderFileFinder(Config().withInputPath(dir.toString))
-        // exact path matches resolve to themselves
-        finder.find(headerA.toString) shouldBe Some(headerA.toString)
-        finder.find(headerB.toString) shouldBe Some(headerB.toString)
-        // an unresolved path resolves to the candidate with the smallest edit distance
-        val unresolved = dir / "include" / "platform" / "family_0002" / "shared_config.h"
-        finder.find(unresolved.toString) shouldBe Some(headerB.toString)
+        // a header next to its includer is the one the includer means
+        finder.find("shared_config.h", Some((configDirA / "a.c").toString)) shouldBe Some(headerA.toString)
+        finder.find("shared_config.h", Some((configDirB / "b.c").toString)) shouldBe Some(headerB.toString)
+        // otherwise the candidate with the smallest edit distance to the path next to the includer
+        val includer = dir / "include" / "platform" / "family_0002" / "x.c"
+        finder.find("shared_config.h", Some(includer.toString)) shouldBe Some(headerB.toString)
       }
     }
   }
