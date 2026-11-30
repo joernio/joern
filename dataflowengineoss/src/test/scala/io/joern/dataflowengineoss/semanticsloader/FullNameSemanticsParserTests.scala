@@ -35,6 +35,45 @@ class FullNameSemanticsParserTests extends AnyWordSpec with Matchers {
       semantics.size shouldBe 2
     }
 
+    "not swallow the next entry when a blank line follows a mapping" in new Fixture() {
+      parser.parse("\"trim\" 1->-1\n\n\"htmlspecialchars\"\n") shouldBe List(
+        FlowSemantic("trim", List(FlowMapping(1, -1))),
+        FlowSemantic("htmlspecialchars", List.empty)
+      )
+    }
+
+    "not swallow the next entry when a CRLF blank line follows a mapping" in new Fixture() {
+      parser.parse("\"trim\" 1->-1\r\n\r\n\"htmlspecialchars\"\r\n") shouldBe List(
+        FlowSemantic("trim", List(FlowMapping(1, -1))),
+        FlowSemantic("htmlspecialchars", List.empty)
+      )
+    }
+
+    "not swallow the next entry when a mapping is followed by trailing whitespace" in new Fixture() {
+      parser.parse("\"trim\" 1->-1 \t\n\"htmlspecialchars\"\n") shouldBe List(
+        FlowSemantic("trim", List(FlowMapping(1, -1))),
+        FlowSemantic("htmlspecialchars", List.empty)
+      )
+    }
+
+    "not swallow the next entry when it is indented" in new Fixture() {
+      parser.parse("\"trim\" 1->-1\n  \"htmlspecialchars\"\n") shouldBe List(
+        FlowSemantic("trim", List(FlowMapping(1, -1))),
+        FlowSemantic("htmlspecialchars", List.empty)
+      )
+    }
+
+    "not swallow the next entry when a comment line follows a mapping" in new Fixture() {
+      parser.parse("\"trim\" 1->-1\n# comment\n\n\"htmlspecialchars\"\n") shouldBe List(
+        FlowSemantic("trim", List(FlowMapping(1, -1))),
+        FlowSemantic("htmlspecialchars", List.empty)
+      )
+    }
+
+    "allow leading blank lines and comments before the first entry" in new Fixture() {
+      parser.parse("\n\n# comment\n\n\"foo\" 1->2\n") shouldBe List(FlowSemantic("foo", List(FlowMapping(1, 2))))
+    }
+
     "parse a lone method name even without new line" in new Fixture() {
       private val semantics = parser.parse("\"foo\"")
       semantics.size shouldBe 1
