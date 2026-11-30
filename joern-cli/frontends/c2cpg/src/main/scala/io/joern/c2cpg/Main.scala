@@ -5,7 +5,7 @@ import io.joern.x2cpg.{SourceFiles, X2CpgConfig, X2CpgMain}
 import scopt.OParser
 
 final case class Config(
-  includePaths: Set[String] = Set.empty,
+  includePaths: Seq[String] = Seq.empty,
   defines: Set[String] = Set.empty,
   includeComments: Boolean = false,
   logProblems: Boolean = false,
@@ -20,8 +20,9 @@ final case class Config(
 
   override def withGenericConfig(value: X2CpgConfig.GenericConfig): Config = copy(genericConfig = value)
 
-  def withIncludePaths(includePaths: Set[String]): Config = {
-    this.copy(includePaths = includePaths)
+  /** Include paths are searched in the order given; a repeated path keeps its first place. */
+  def withIncludePaths(includePaths: Seq[String]): Config = {
+    this.copy(includePaths = includePaths.distinct)
   }
 
   def withDefines(defines: Set[String]): Config = {
@@ -84,7 +85,7 @@ object Frontend {
       opt[String]("include")
         .unbounded()
         .text("header include paths")
-        .action((incl, c) => c.withIncludePaths(c.includePaths + incl)),
+        .action((incl, config) => config.withIncludePaths(config.includePaths :+ incl)),
       opt[Unit]("no-include-auto-discovery")
         .text("disables auto discovery of system header include paths")
         .hidden(),

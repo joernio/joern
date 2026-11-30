@@ -1,8 +1,9 @@
 package io.joern.c2cpg.parser
 
-import io.joern.c2cpg.Config
+import io.joern.c2cpg.{Config, Main}
 import io.joern.c2cpg.passes.AstCreationPass
 import io.shiftleft.semanticcpg.utils.FileUtil
+import io.joern.x2cpg.X2Cpg
 import io.shiftleft.semanticcpg.utils.FileUtil.*
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
@@ -28,7 +29,7 @@ class HeaderSearchTests extends AnyWordSpec with Matchers {
           "#pragma once\n#include \"common/utils.hpp\"\nstruct Thing { int v; };\n"
         )
 
-        val config     = Config(includePaths = Set(dir.toString)).withInputPath(dir.toString)
+        val config     = Config(includePaths = Seq(dir.toString)).withInputPath(dir.toString)
         val parser     = new CdtParser(config, new HeaderFileFinder(config), None)
         val List(unit) = parser.parse(code, source, AstCreationPass.Accumulator()).toList
         val includes   = unit.getIncludeDirectives.toList.map(include => include.getName.toString -> include.getPath)
@@ -53,7 +54,7 @@ class HeaderSearchTests extends AnyWordSpec with Matchers {
         Files.writeString(dir / "include" / "x" / "cfg.h", "#define CFG 1\n")
         Files.writeString(dir / "lib" / "old" / "x" / "cfg.h", "#define CFG 2\n")
 
-        val config     = Config(includePaths = Set((dir / "include").toString)).withInputPath(dir.toString)
+        val config     = Config(includePaths = Seq((dir / "include").toString)).withInputPath(dir.toString)
         val parser     = new CdtParser(config, new HeaderFileFinder(config), None)
         val List(unit) = parser.parse(code, source, AstCreationPass.Accumulator()).toList
         unit.getIncludeDirectives.toList.map(_.getPath) shouldBe List((dir / "include" / "x" / "cfg.h").toString)
@@ -82,7 +83,7 @@ class HeaderSearchTests extends AnyWordSpec with Matchers {
         val code   = "#include <limits.h>\n"
         Files.writeString(source, code)
 
-        val config     = Config(includePaths = Set((dir / "a").toString)).withInputPath(dir.toString)
+        val config     = Config(includePaths = Seq((dir / "a").toString)).withInputPath(dir.toString)
         val parser     = new CdtParser(config, new HeaderFileFinder(config), None)
         val List(unit) = parser.parse(code, source, AstCreationPass.Accumulator()).toList
         // CDT itself searches the include path again for b's `#include_next`, as b is on none of them
@@ -111,7 +112,7 @@ class HeaderSearchTests extends AnyWordSpec with Matchers {
             val code   = "#include <limits.h>\n"
             Files.writeString(source, code)
 
-            val config     = Config(includePaths = Set((dir / "a").toString)).withInputPath(dir.toString)
+            val config     = Config(includePaths = Seq((dir / "a").toString)).withInputPath(dir.toString)
             val parser     = new CdtParser(config, new HeaderFileFinder(config), None)
             val List(unit) = parser.parse(code, source, AstCreationPass.Accumulator()).toList
             unit.getIncludeDirectives.count(_.isActive) shouldBe 4
@@ -327,6 +328,33 @@ class HeaderSearchTests extends AnyWordSpec with Matchers {
         val parser     = new CdtParser(config, new HeaderFileFinder(config), None)
         val List(unit) = parser.parse(code, source, AstCreationPass.Accumulator()).toList
         unit.getMacroDefinitions.toList.map(_.getName.toString) shouldBe List("CFG")
+      }
+    }
+  }
+
+  "Include paths given on the command line" should {
+    "be searched in the order given, each once" in {
+      FileUtil.usingTemporaryDirectory("headerSearch") { dir =>
+        val includeDirs = (0 until 8).map(i => dir / s"inc$i")
+        includeDirs.zipWithIndex.foreach { case (includeDir, i) =>
+          Files.createDirectories(includeDir)
+          Files.writeString(includeDir / "config.h", s"#define CONFIG_FROM $i\n")
+        }
+        val source = dir / "x.c"
+        val code   = "#include <config.h>\nint from = CONFIG_FROM;\n"
+        Files.writeString(source, code)
+
+        val includeArgs = (includeDirs :+ includeDirs(3)).flatMap(includeDir => Seq("--include", includeDir.toString))
+        val args        = Array(dir.toString, "--output", (dir / "cpg.bin").toString) ++ includeArgs
+        val config      = X2Cpg.parseCommandLine(args, Main.cmdLineParser, Main.frontend.defaultConfig) match {
+          case Some(parsed: Config) => parsed
+          case _                    => fail("arguments not parsed")
+        }
+        ParserConfig.fromConfig(config, None).userIncludePaths.toList shouldBe includeDirs.toList
+
+        val parser     = new CdtParser(config, new HeaderFileFinder(config), None)
+        val List(unit) = parser.parse(code, source, AstCreationPass.Accumulator()).toList
+        unit.getIncludeDirectives.toList.map(_.getPath) shouldBe List((includeDirs.head / "config.h").toString)
       }
     }
   }
