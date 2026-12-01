@@ -8,7 +8,7 @@ import io.shiftleft.semanticcpg.utils.FileUtil.*
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
 
-import java.nio.file.Files
+import java.nio.file.{Files, Paths}
 
 class HeaderSearchTests extends AnyWordSpec with Matchers {
 
@@ -58,6 +58,127 @@ class HeaderSearchTests extends AnyWordSpec with Matchers {
         val parser     = new CdtParser(config, new HeaderFileFinder(config), None)
         val List(unit) = parser.parse(code, source, AstCreationPass.Accumulator()).toList
         unit.getIncludeDirectives.toList.map(_.getPath) shouldBe List((dir / "include" / "x" / "cfg.h").toString)
+      }
+    }
+  }
+
+  "An include that no include path holds" should {
+    "be read from the header whose path ends with the include as written" in {
+      FileUtil.usingTemporaryDirectory("headerSearch") { dir =>
+        Files.createDirectories(dir / "src" / "b")
+        Files.createDirectories(dir / "pkg" / "include" / "a")
+        val source = dir / "src" / "x.cpp"
+        val code   = "#include \"a/types.h\"\nAType value;\n"
+        Files.writeString(source, code)
+        Files.writeString(dir / "src" / "b" / "types.h", "#pragma once\nstruct BType { int b; };\n")
+        Files.writeString(dir / "pkg" / "include" / "a" / "types.h", "#pragma once\nstruct AType { int a; };\n")
+
+        val config     = Config().withInputPath(dir.toString)
+        val parser     = new CdtParser(config, new HeaderFileFinder(config), None)
+        val List(unit) = parser.parse(code, source, AstCreationPass.Accumulator()).toList
+        unit.getIncludeDirectives.toList.map(_.getPath) shouldBe List(
+          (dir / "pkg" / "include" / "a" / "types.h").toString
+        )
+      }
+    }
+  }
+
+  "An include that no header of the code base ends with" should {
+    "stay unresolved, while an include of the file name alone is answered" in {
+      FileUtil.usingTemporaryDirectory("headerSearch") { dir =>
+        Seq("src", "include/x/other").foreach(sub => Files.createDirectories(dir.resolve(sub)))
+        Files.writeString(dir / "include" / "x" / "other" / "types.h", "#define OTHER_TYPES 1\n")
+        val withDirectory = dir / "src" / "a.c"
+        val bare          = dir / "src" / "b.c"
+        Files.writeString(withDirectory, "#include <x/cpu/types.h>\n")
+        Files.writeString(bare, "#include \"types.h\"\n")
+
+        val config                  = Config().withInputPath(dir.toString)
+        val parser                  = new CdtParser(config, new HeaderFileFinder(config), None)
+        val List(unitWithDirectory) =
+          parser.parse("#include <x/cpu/types.h>\n", withDirectory, AstCreationPass.Accumulator()).toList
+        unitWithDirectory.getIncludeDirectives.toList.map(_.isResolved) shouldBe List(false)
+        unitWithDirectory.getMacroDefinitions.toList.map(_.getName.toString) shouldBe Nil
+        val List(unitBare) = parser.parse("#include \"types.h\"\n", bare, AstCreationPass.Accumulator()).toList
+        unitBare.getIncludeDirectives.toList.map(_.getPath) shouldBe List(
+          (dir / "include" / "x" / "other" / "types.h").toString
+        )
+        unitBare.getMacroDefinitions.toList.map(_.getName.toString) shouldBe List("OTHER_TYPES")
+      }
+    }
+  }
+
+  "An include written with a backslash" should {
+    "be read from the header whose path ends with it, on every host" in {
+      FileUtil.usingTemporaryDirectory("headerSearch") { dir =>
+        Seq("src", "lib/a").foreach(sub => Files.createDirectories(dir.resolve(sub)))
+        Files.writeString(dir / "lib" / "a" / "types.h", "#define A_TYPES 1\n")
+        val source = dir / "src" / "x.c"
+        val code   = "#include \"a\\types.h\"\n"
+        Files.writeString(source, code)
+
+        val config     = Config().withInputPath(dir.toString)
+        val parser     = new CdtParser(config, new HeaderFileFinder(config), None)
+        val List(unit) = parser.parse(code, source, AstCreationPass.Accumulator()).toList
+        unit.getMacroDefinitions.toList.map(_.getName.toString) shouldBe List("A_TYPES")
+      }
+    }
+  }
+
+  "An include whose directory differs in case from the only header of its name" should {
+    "stay unresolved on every host" in {
+      FileUtil.usingTemporaryDirectory("headerSearch") { dir =>
+        Seq("src", "lib/a").foreach(sub => Files.createDirectories(dir.resolve(sub)))
+        Files.writeString(dir / "lib" / "a" / "types.h", "#define A_TYPES 1\n")
+        val source = dir / "src" / "x.c"
+        val code   = "#include \"A/types.h\"\n"
+        Files.writeString(source, code)
+
+        val config     = Config().withInputPath(dir.toString)
+        val parser     = new CdtParser(config, new HeaderFileFinder(config), None)
+        val List(unit) = parser.parse(code, source, AstCreationPass.Accumulator()).toList
+        unit.getMacroDefinitions.toList.map(_.getName.toString) shouldBe Nil
+      }
+    }
+  }
+
+  "A header in a directory whose name holds a backslash" should {
+    "not be read for an include that names the part after the backslash" in {
+      // only where a backslash may be part of a file name
+      assume(java.io.File.separatorChar == '/')
+      FileUtil.usingTemporaryDirectory("headerSearch") { dir =>
+        Seq("src", "lib/a\\b").foreach(sub => Files.createDirectories(dir.resolve(sub)))
+        Files.writeString(dir.resolve("lib/a\\b/types.h"), "#define AB_TYPES 1\n")
+        val source = dir / "src" / "x.c"
+        val code   = "#include \"b/types.h\"\n"
+        Files.writeString(source, code)
+
+        val config     = Config().withInputPath(dir.toString)
+        val parser     = new CdtParser(config, new HeaderFileFinder(config), None)
+        val List(unit) = parser.parse(code, source, AstCreationPass.Accumulator()).toList
+        unit.getMacroDefinitions.toList.map(_.getName.toString) shouldBe Nil
+      }
+    }
+  }
+
+  "An include that a library's include directory and the top of the code base both end with" should {
+    "be read from the library's include directory, though the top-level header is closer by path" in {
+      FileUtil.usingTemporaryDirectory("headerSearch") { dir =>
+        Files.createDirectories(dir / "foo")
+        Files.createDirectories(dir / "lib1" / "include" / "public" / "foo")
+        Files.createDirectories(dir / "lib1" / "src")
+        val source = dir / "lib1" / "src" / "x.cpp"
+        val code   = "#include \"foo/bar.h\"\n"
+        Files.writeString(source, code)
+        Files.writeString(dir / "foo" / "bar.h", "#define WHICH 1\n")
+        Files.writeString(dir / "lib1" / "include" / "public" / "foo" / "bar.h", "#define WHICH 2\n")
+
+        val config     = Config().withInputPath(dir.toString)
+        val parser     = new CdtParser(config, new HeaderFileFinder(config), None)
+        val List(unit) = parser.parse(code, source, AstCreationPass.Accumulator()).toList
+        unit.getMacroDefinitions.toList.map(definition =>
+          definition.getName.toString -> definition.getExpansion
+        ) shouldBe List("WHICH" -> "2")
       }
     }
   }
@@ -225,6 +346,25 @@ class HeaderSearchTests extends AnyWordSpec with Matchers {
     }
   }
 
+  "An angle include that no include path holds, with a header of its name beside the includer" should {
+    "be read from that header, which the includer's own part of the code base holds" in {
+      FileUtil.usingTemporaryDirectory("headerSearch") { dir =>
+        Seq("inc", "inc2", "src").foreach(sub => Files.createDirectories(dir / sub))
+        Files.writeString(dir / "inc" / "other.h", "\n")
+        Files.writeString(dir / "inc2" / "cfg.h", "#define FROM_INC2 1\n")
+        Files.writeString(dir / "src" / "cfg.h", "#define FROM_SRC 1\n")
+        val source = dir / "src" / "x.c"
+        val code   = "#include <cfg.h>\n"
+        Files.writeString(source, code)
+
+        val config     = Config(includePaths = Seq((dir / "inc").toString)).withInputPath(dir.toString)
+        val parser     = new CdtParser(config, new HeaderFileFinder(config), None)
+        val List(unit) = parser.parse(code, source, AstCreationPass.Accumulator()).toList
+        unit.getMacroDefinitions.toList.map(_.getName.toString) shouldBe List("FROM_SRC")
+      }
+    }
+  }
+
   "A header that asked for another header of its file name" should {
     "still be answered when another header asks for it" in {
       FileUtil.usingTemporaryDirectory("headerSearch") { dir =>
@@ -359,4 +499,38 @@ class HeaderSearchTests extends AnyWordSpec with Matchers {
     }
   }
 
+  "An include that several headers of the code base end with" should {
+    "be read from the one below an include directory that holds the includer, and not from the includer" in {
+      FileUtil.usingTemporaryDirectory("headerSearch") { dir =>
+        val sources = dir / "lib" / "src"
+        Files.createDirectories(sources / "core" / "writer")
+        Files.createDirectories(sources / "statistics" / "core" / "writer")
+        val source  = sources / "core" / "writer" / "WriterImpl.cpp"
+        val base    = sources / "core" / "writer" / "WriterImpl.hpp"
+        val wrapper = sources / "statistics" / "core" / "writer" / "WriterImpl.hpp"
+        val code    = "#include <core/writer/WriterImpl.hpp>\n#include <statistics/core/writer/WriterImpl.hpp>\n"
+        Files.writeString(source, code)
+        Files.writeString(base, "#pragma once\nstruct WriterImpl { int v; };\n")
+        Files.writeString(
+          wrapper,
+          "#pragma once\n#include <core/writer/WriterImpl.hpp>\nstruct StatisticsWriterImpl : WriterImpl {};\n"
+        )
+
+        val config     = Config().withInputPath(dir.toString)
+        val parser     = new CdtParser(config, new HeaderFileFinder(config), None)
+        val List(unit) = parser.parse(code, source, AstCreationPass.Accumulator()).toList
+        val includes   = unit.getIncludeDirectives.toList.map { include =>
+          (
+            Paths.get(include.getFileLocation.getFileName).getFileName.toString,
+            include.getName.toString
+          ) -> include.getPath
+        }
+        includes shouldBe List(
+          ("WriterImpl.cpp", "core/writer/WriterImpl.hpp")            -> base.toString,
+          ("WriterImpl.cpp", "statistics/core/writer/WriterImpl.hpp") -> wrapper.toString,
+          ("WriterImpl.hpp", "core/writer/WriterImpl.hpp")            -> base.toString
+        )
+      }
+    }
+  }
 }
