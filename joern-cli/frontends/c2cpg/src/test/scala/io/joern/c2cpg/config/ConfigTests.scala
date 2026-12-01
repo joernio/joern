@@ -48,7 +48,7 @@ class ConfigTests extends AnyWordSpec with Matchers with Inside {
       config.logProblems shouldBe true
       config.logPreprocessor shouldBe true
       config.printIfDefsOnly shouldBe true
-      config.includePaths shouldBe Set("INCLUDE_PATH")
+      config.includePaths shouldBe Seq("INCLUDE_PATH")
       config.includePathsAutoDiscovery shouldBe true
       config.defines shouldBe Set("DEFINED_NAME")
     }
