@@ -281,5 +281,43 @@ class VirtualDispatchTests extends C2CpgSuite(FileDefaults.CppExt) {
           |""".stripMargin)
       callees(cpg, "pd->v(2)") shouldBe List("B.v:void(int)", "F.v:void(int)")
     }
+
+    "reach the final overriders of a virtual base that several bases share" in {
+      val cpg = code("""
+          |struct B { virtual void v(int n) {} };
+          |struct C1 : virtual B {};
+          |struct C2 : virtual B { void v(int n) override {} };
+          |struct D : C1, C2 {};
+          |void viaC1(C1 *p) { p->v(1); }
+          |void viaD(D *p) { p->v(2); }
+          |void viaB(B *p) { p->v(3); }
+          |""".stripMargin)
+      callees(cpg, "p->v(1)") shouldBe List("B.v:void(int)", "C2.v:void(int)")
+      callees(cpg, "p->v(2)") shouldBe List("C2.v:void(int)")
+      callees(cpg, "p->v(3)") shouldBe List("B.v:void(int)", "C2.v:void(int)")
+    }
+
+    "reach the method and its overrides where the receiver's class defines it and has a virtual base" in {
+      val cpg = code("""
+          |struct B { virtual void v(int n) {} };
+          |struct C1 : virtual B { void v(int n) override {} };
+          |struct C2 : virtual B {};
+          |struct D : C1, C2 { void v(int n) override {} };
+          |void viaC1(C1 *p) { p->v(1); }
+          |""".stripMargin)
+      callees(cpg, "p->v(1)") shouldBe List("C1.v:void(int)", "D.v:void(int)")
+    }
+
+    "reach the overrides through each non-virtual base separately" in {
+      val cpg = code("""
+          |struct A { virtual void v(int n) {} };
+          |struct B { virtual void v(int n) {} };
+          |struct D : A, B { void v(int n) override {} };
+          |void viaA(A *p) { p->v(1); }
+          |void viaB(B *p) { p->v(2); }
+          |""".stripMargin)
+      callees(cpg, "p->v(1)") shouldBe List("A.v:void(int)", "D.v:void(int)")
+      callees(cpg, "p->v(2)") shouldBe List("B.v:void(int)", "D.v:void(int)")
+    }
   }
 }

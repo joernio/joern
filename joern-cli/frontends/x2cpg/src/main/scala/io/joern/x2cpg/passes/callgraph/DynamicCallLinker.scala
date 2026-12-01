@@ -1,6 +1,6 @@
 package io.joern.x2cpg.passes.callgraph
 
-import io.joern.x2cpg.Defines.DynamicCallUnknownFullName
+import io.joern.x2cpg.Defines.{DynamicCallUnknownFullName, VirtualBaseTag}
 import io.shiftleft.codepropertygraph.generated.DispatchTypes
 import io.shiftleft.codepropertygraph.generated.Languages
 import io.shiftleft.codepropertygraph.generated.EdgeTypes
@@ -42,6 +42,10 @@ class DynamicCallLinker(cpg: Cpg) extends CpgPass(cpg) {
   private val typeMap = mutable.Map.empty[String, TypeDecl]
   // For linking loose method stubs that cannot be resolved by crawling parent types
   private val methodMap = mutable.Map.empty[String, Method]
+  // Per class, its direct bases, each with whether it is virtual
+  private val baseCache = mutable.Map.empty[String, List[(String, Boolean)]]
+  // C and C++: per class and method name and signature, the class's subobjects as `subobjects` summarizes them
+  private val subobjectCache = mutable.Map.empty[(String, String, String), Subobjects]
 
   // A C/C++ frontend binds a method that its class does not hold as an AST child (a member defined out of line), and
   // binds an override under the overridden method's signature where its own differs (an override of a member of a
@@ -167,25 +171,115 @@ class DynamicCallLinker(cpg: Cpg) extends CpgPass(cpg) {
     }
   }
 
-  /** Returns the methods of the given name and signature that the class inherits: on each path up the hierarchy, the
-    * method of the first superclass that defines one. A method that such a superclass overrides is not one.
+  /** Returns the class's direct bases, each with whether it is virtual, which a frontend records as a tag on the class.
     */
-  private def nearestInheritedMethods(typeDeclFullName: String, name: String, signature: String): List[String] = {
-    val visited                                = mutable.Set(typeDeclFullName)
-    def lookup(fullName: String): List[String] =
-      typeMap
-        .get(fullName)
-        .toList
-        .flatMap(_._typeViaInheritsFromOut.referencedTypeDecl.fullName)
-        .filter(visited.add)
-        .flatMap { superClass =>
+  private def bases(typeDeclFullName: String): List[(String, Boolean)] =
+    baseCache.getOrElseUpdate(
+      typeDeclFullName,
+      typeMap.get(typeDeclFullName).toList.flatMap { typeDecl =>
+        val virtualBases = typeDecl._tagViaTaggedByOut.nameExact(VirtualBaseTag).value.toSet
+        typeDecl._typeViaInheritsFromOut.l.flatMap { base =>
+          base.referencedTypeDecl.fullName.map(_ -> virtualBases.contains(base.fullName))
+        }
+      }
+    )
+
+  /** Returns the methods of the given name and signature that the class inherits: on each path up the hierarchy, the
+    * method of the first superclass that defines one. A method that such a superclass overrides is not one. Each comes
+    * with the last virtual base on its path, if any.
+    */
+  private def nearestInheritedMethods(
+    typeDeclFullName: String,
+    name: String,
+    signature: String
+  ): List[(String, Option[String])] = {
+    val visited = mutable.Set[(String, Option[String])]((typeDeclFullName, None))
+    def lookup(fullName: String, virtualBase: Option[String]): List[(String, Option[String])] =
+      bases(fullName).flatMap { case (superClass, isVirtual) =>
+        val lastVirtualBase = if (isVirtual) Some(superClass) else virtualBase
+        if (!visited.add((superClass, lastVirtualBase))) Nil
+        else
           staticLookup(superClass, name, signature) match {
-            case Some(method) => List(method)
-            case None         => lookup(superClass)
+            case Some(method) => List((method, lastVirtualBase))
+            case None         => lookup(superClass, lastVirtualBase)
+          }
+      }
+    lookup(typeDeclFullName, None).distinct
+  }
+
+  /** Returns the methods a call through the class may run of the method of the given name and signature, which the
+    * class inherits: in each class X that is the class or derives from it, the final overriders of the inherited method
+    * for each subobject of the class in X ([class.virtual]/2). Through a virtual base that X shares between several
+    * bases, the final overrider can be in a class that does not derive from the call's class.
+    */
+  private def finalOverriders(typeDeclFullName: String, name: String, signature: String): List[String] = {
+    val inherited = nearestInheritedMethods(typeDeclFullName, name, signature)
+    if (inherited.isEmpty) return Nil
+    allSubclasses(typeDeclFullName).toList.flatMap { mostDerived =>
+      val layout = subobjects(mostDerived, name, signature)
+      layout.ofClass.get(typeDeclFullName).toList.flatten.flatMap { case (root, definerAbove) =>
+        inherited.flatMap { case (method, virtualBase) =>
+          // The inherited method's subobject lies below the last virtual base on its path, or else below the root of
+          // the call's class's subobject. With no final overrider above that root, it is the topmost definer on the way
+          // down to the inherited method.
+          val overridersAbove = layout.overridersAbove(virtualBase.getOrElse(root))
+          if (overridersAbove.nonEmpty) overridersAbove
+          else if (virtualBase.isDefined) List(method)
+          else List(definerAbove.getOrElse(method))
+        }
+      }
+    }.distinct
+  }
+
+  /** Summarizes the subobjects of the class for the method of the given name and signature. A non-virtual base is a
+    * subobject of each subobject that names it, and a virtual base is one subobject that all of them share
+    * ([class.mi]/4). So each subobject lies below one root, the class itself or one of its virtual bases, through
+    * non-virtual bases only. Two subobjects of a class with the same root and the same topmost definer of the method on
+    * the way down from that root have the same final overriders, so the walk visits each such pair once.
+    */
+  private def subobjects(mostDerived: String, name: String, signature: String): Subobjects =
+    subobjectCache.getOrElseUpdate(
+      (mostDerived, name, signature), {
+        val ofClass = mutable.LinkedHashMap.empty[String, mutable.LinkedHashSet[(String, Option[String])]]
+        // per virtual base, the subobjects that name it, each by its root and topmost definer
+        val namedBy = mutable.LinkedHashMap.empty[String, mutable.LinkedHashSet[(String, Option[String])]]
+        val roots   = mutable.LinkedHashSet(mostDerived)
+        def visit(root: String, fullName: String, definerAbove: Option[String]): Unit = {
+          val definer = definerAbove.orElse(staticLookup(fullName, name, signature))
+          if (ofClass.getOrElseUpdate(fullName, mutable.LinkedHashSet.empty).add((root, definer))) {
+            bases(fullName).foreach {
+              case (base, true) =>
+                namedBy.getOrElseUpdate(base, mutable.LinkedHashSet.empty).add((root, definer))
+                if (roots.add(base)) visit(base, base, None)
+              case (base, false) => visit(root, base, definer)
+            }
           }
         }
-    lookup(typeDeclFullName).distinct
-  }
+        visit(mostDerived, mostDerived, None)
+        // A definer is a final overrider when no subobject that contains it defines the method too ([class.virtual]/2;
+        // in name lookup the containing one dominates, [class.member.lookup]). Above a root, they are, for each
+        // subobject that names it, the final overriders above its own root, or where there are none, its topmost
+        // definer.
+        val above                                       = mutable.Map.empty[String, List[String]]
+        def overridersAbove(root: String): List[String] = above.get(root) match {
+          case Some(overriders) => overriders
+          case None             =>
+            above.put(root, Nil) // a circular hierarchy ends here
+            val overriders = namedBy
+              .get(root)
+              .toList
+              .flatten
+              .flatMap { case (namingRoot, definer) =>
+                val further = overridersAbove(namingRoot)
+                if (further.nonEmpty) further else definer.toList
+              }
+              .distinct
+            above.put(root, overriders)
+            overriders
+        }
+        Subobjects(ofClass, overridersAbove)
+      }
+    )
 
   private def resolveCallInSuperClasses(call: Call): Boolean = {
     if (!call.methodFullName.contains(":")) return false
@@ -197,14 +291,23 @@ class DynamicCallLinker(cpg: Cpg) extends CpgPass(cpg) {
       } else split(call.methodFullName, call.methodFullName.lastIndexOf(":"))
     val typeDeclFullName = fullName.replace(s".${call.name}", "")
     // The receiver's class defines the method: its targets are the method and its overrides in the class's subclasses,
-    // which `validM` holds. A method of a superclass that it overrides is not one.
+    // which `validM` holds. A method of a superclass that it overrides is not one. Every class that holds a subobject
+    // of the receiver's class derives from it, so a virtual base adds no target.
     if (validM.contains(call.methodFullName)) return true
-    // The receiver's class inherits the method: the targets are the method of the nearest superclasses that define it
-    // and its overrides in the receiver's class's subclasses, not those in the superclasses' other subclasses.
-    val candidateInheritedMethods = nearestInheritedMethods(typeDeclFullName, call.name, signature)
-    if (candidateInheritedMethods.nonEmpty) {
-      val overrides = allSubclasses(typeDeclFullName).toList.flatMap(staticLookup(_, call.name, signature))
-      validM.put(call.methodFullName, mutable.LinkedHashSet.from(candidateInheritedMethods ++ overrides))
+    val candidates =
+      if (isC) finalOverriders(typeDeclFullName, call.name, signature)
+      else {
+        // The receiver's class inherits the method: the targets are the method of the nearest superclasses that define
+        // it and its overrides in the receiver's class's subclasses, not those in the superclasses' other subclasses.
+        val candidateInheritedMethods =
+          nearestInheritedMethods(typeDeclFullName, call.name, signature).map(_._1).distinct
+        if (candidateInheritedMethods.isEmpty) Nil
+        else
+          candidateInheritedMethods ++
+            allSubclasses(typeDeclFullName).toList.flatMap(staticLookup(_, call.name, signature))
+      }
+    if (candidates.nonEmpty) {
+      validM.put(call.methodFullName, mutable.LinkedHashSet.from(candidates))
       true
     } else {
       false
@@ -291,4 +394,12 @@ class DynamicCallLinker(cpg: Cpg) extends CpgPass(cpg) {
 
 object DynamicCallLinker {
   private val logger: Logger = LoggerFactory.getLogger(classOf[DynamicCallLinker])
+
+  /** A class's subobjects for one method: per class, the roots of its subobjects, each with the topmost definer of the
+    * method on the way down from that root; and per root, the final overriders among the subobjects that contain it.
+    */
+  private case class Subobjects(
+    ofClass: mutable.LinkedHashMap[String, mutable.LinkedHashSet[(String, Option[String])]],
+    overridersAbove: String => List[String]
+  )
 }
