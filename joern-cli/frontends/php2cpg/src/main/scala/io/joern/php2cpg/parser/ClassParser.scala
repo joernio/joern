@@ -2,6 +2,7 @@ package io.joern.php2cpg.parser
 import io.shiftleft.semanticcpg.utils.{ExternalCommand, FileUtil}
 import FileUtil.*
 import org.slf4j.LoggerFactory
+import org.slf4j.event.Level
 
 import scala.io.Source
 import scala.util.{Failure, Success, Try, Using}
@@ -25,10 +26,10 @@ class ClassParser(targetDir: Path) {
       }
 
       val result = ExternalCommand.run(Seq("php", scriptFile.toString, targetDir.toString), Option(inputDirectory))
-      result.toTry.map(_.reverse) match {
+      result.toTry match {
         case Success(output) =>
           logDiagnostics(result.stdErr)
-          Try(read[List[ClassParserClass]](output.mkString("\n")))
+          decode(output)
         case Failure(exception) =>
           logger.error(s"Failure running `ClassParser.php`: ${exception.getMessage}")
           Failure(exception)
@@ -36,16 +37,38 @@ class ClassParser(targetDir: Path) {
     }
   }
 
-  /** Forwards the script's stderr (skipped files, excluded directories, the final summary) to the log. The script caps
-    * the number of lines, so this stays short even for large dependency trees.
+  /** Forwards the script's stderr to the log. Excluded directories go to debug, skipped files (lost symbols) to warn,
+    * and only the summary to info.
     */
   private def logDiagnostics(stdErr: Seq[String]): Unit = {
-    stdErr.filter(_.nonEmpty).foreach(line => logger.info(s"ClassParser.php: $line"))
+    stdErr.filter(_.nonEmpty).foreach { line =>
+      val message = s"ClassParser.php: $line"
+      diagnosticLevel(line) match {
+        case Level.DEBUG => logger.debug(message)
+        case Level.INFO  => logger.info(message)
+        case _           => logger.warn(message)
+      }
+    }
   }
 
 }
 
 object ClassParser {
+
+  /** Decodes the lines the script wrote to stdout, in their original order. */
+  private[parser] def decode(stdOut: Seq[String]): Try[List[ClassParserClass]] =
+    Try(read[List[ClassParserClass]](stdOut.mkString("\n")))
+
+  /** The log level for one line of the script's stderr. Unknown lines are treated as warnings. */
+  private[parser] def diagnosticLevel(line: String): Level = {
+    if (line.startsWith("Skipping excluded directory:")) {
+      Level.DEBUG
+    } else if (line.startsWith("Parsed ") || line.endsWith(" further messages suppressed.")) {
+      Level.INFO
+    } else {
+      Level.WARN
+    }
+  }
 
   implicit val classParserClassRw: ReadWriter[ClassParserClass] = readwriter[ujson.Value].bimap[ClassParserClass](
     x => ujson.Null, // no serialization
