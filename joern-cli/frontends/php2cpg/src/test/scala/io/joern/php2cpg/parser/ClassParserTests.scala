@@ -5,6 +5,7 @@ import io.shiftleft.semanticcpg.utils.FileUtil
 import org.scalatest.Inside
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
+import org.slf4j.event.Level
 
 import java.nio.file.{Files, Path}
 import scala.util.Try
@@ -232,6 +233,29 @@ class ClassParserTests extends AnyWordSpec with Matchers with Inside {
       FileUtil.usingTemporaryDirectory("php2cpg-class-parser-test") { dir =>
         new ClassParser(dir.resolve("does-not-exist")).parse().isFailure shouldBe true
       }
+    }
+  }
+
+  "decoding stdout" should {
+    "keep the order of lines when the JSON spans several of them" in {
+      val stdOut = Seq(
+        "[",
+        """{"name":"First","namespace":"","file":"First.php","kind":"class"},""",
+        """{"name":"Second","namespace":"","file":"Second.php","kind":"class"}""",
+        "]"
+      )
+      decode(stdOut).map(_.map(_.name)) shouldBe scala.util.Success(List("First", "Second"))
+    }
+  }
+
+  "the log level of a stderr line" should {
+    "be debug for excluded directories, info for the summary and warn for everything else" in {
+      diagnosticLevel("Skipping excluded directory: aws/tests") shouldBe Level.DEBUG
+      diagnosticLevel("Parsed 10/12 files successfully.") shouldBe Level.INFO
+      diagnosticLevel("5 further messages suppressed.") shouldBe Level.INFO
+      diagnosticLevel("Skipping Big.php: file is larger than 4194304 bytes") shouldBe Level.WARN
+      diagnosticLevel("Skipping unreadable directory: /deps/locked") shouldBe Level.WARN
+      diagnosticLevel("Fatal error: something unexpected") shouldBe Level.WARN
     }
   }
 
