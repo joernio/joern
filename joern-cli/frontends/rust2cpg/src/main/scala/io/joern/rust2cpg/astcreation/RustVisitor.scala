@@ -736,7 +736,7 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
   }
 
   // IncludeBytesExpr =
-  //  'builtin' '#' 'include_bytes'
+  //  'include_bytes'
   private def visitIncludeBytesExpr(includeBytesExpr: IncludeBytesExpr): Ast = {
     notHandledYet(includeBytesExpr)
   }
@@ -2240,7 +2240,7 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
   }
 
   // FormatArgsExpr =
-  //  AnyAttr* 'builtin' '#' 'format_args' '('
+  //  AnyAttr* 'format_args' '('
   //  template:Expr
   //  (',' args:(FormatArgsArg (',' FormatArgsArg)* ','?)? )?
   //  ')'
