@@ -69,4 +69,31 @@ class CallGraphTests extends JavaSrcCode2CpgFixture {
     }
   }
 
+  "a virtual call" should {
+    lazy val cpg = code("""
+        |class Root { void m() {} }
+        |class A extends Root { void m() {} }
+        |class B extends A {}
+        |class C extends B { void m() {} }
+        |class D extends A { void m() {} }
+        |class E extends C {}
+        |class Main {
+        |  void viaB(B b) { b.m(); }
+        |  void viaC(C c) { c.m(); }
+        |  void viaA(A a) { a.m(); }
+        |}
+        |""".stripMargin)
+
+    def callees(callCode: String): List[String] = cpg.call.codeExact(callCode).callee.fullName.l.sorted
+
+    "reach the nearest inherited method and its overrides below the receiver's class" in {
+      callees("b.m()") shouldBe List("A.m:void()", "C.m:void()")
+    }
+
+    "reach the receiver's own method and its overrides, not the methods it overrides" in {
+      callees("c.m()") shouldBe List("C.m:void()")
+      callees("a.m()") shouldBe List("A.m:void()", "C.m:void()", "D.m:void()")
+    }
+  }
+
 }
