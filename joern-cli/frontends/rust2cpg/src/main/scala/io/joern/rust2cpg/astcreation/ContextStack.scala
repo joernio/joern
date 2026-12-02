@@ -23,12 +23,12 @@ object ContextStack {
   final class NamespaceContext(val namespaceBlock: NewNamespaceBlock) extends Context
   final class TypeDeclContext(val typeDecl: NewTypeDecl)              extends Context
   final class BlockContext                                            extends Context
-  final class LocalContext(val local: NewLocal)                       extends Context
+  private final class LocalContext(val local: NewLocal)               extends Context
 
   class MethodContext(
     val method: NewMethod,
-    val parameters: mutable.Map[String, NewMethodParameterIn],
-    var tmpCounter: Int
+    val parameters: mutable.Map[String, NewMethodParameterIn] = mutable.Map.empty,
+    var tmpCounter: Int = 0
   ) extends Context {
 
     def nextTmpName(): String = {
@@ -91,30 +91,17 @@ class ContextStack {
     stack = context :: stack
   }
 
-  def pushNamespace(namespaceBlock: NewNamespaceBlock): Unit = {
-    push(new NamespaceContext(namespaceBlock))
-  }
-
-  def pushTypeDecl(typeDecl: NewTypeDecl): Unit = {
-    push(new TypeDeclContext(typeDecl))
-  }
-
-  def pushBlock(): Unit = {
-    push(new BlockContext)
-  }
-
-  def pushMethod(method: NewMethod): Unit = {
-    push(new MethodContext(method, mutable.Map.empty, 0))
-  }
-
-  def pushClosure(method: NewMethod, methodRef: NewMethodRef, block: NewBlock, evaluationStrategy: String): Unit = {
-    push(new ClosureContext(method, methodRef, block, evaluationStrategy))
-  }
-
-  def pop(): Unit = {
+  private def pop(): Unit = {
     // LocalContext stays open until its enclosing scope ends.
     // No pushLocal exists on purpose.
     stack = stack.dropWhile(_.isInstanceOf[LocalContext]).tail
+  }
+
+  def within[T](ctx: Context)(body: => T): T = {
+    push(ctx)
+    val result = body
+    pop()
+    result
   }
 
   def declareLocal(local: NewLocal): Unit = {

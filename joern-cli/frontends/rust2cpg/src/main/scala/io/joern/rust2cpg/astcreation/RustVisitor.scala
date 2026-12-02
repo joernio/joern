@@ -1,5 +1,12 @@
 package io.joern.rust2cpg.astcreation
 
+import io.joern.rust2cpg.astcreation.ContextStack.{
+  BlockContext,
+  ClosureContext,
+  MethodContext,
+  NamespaceContext,
+  TypeDeclContext
+}
 import io.joern.rust2cpg.astcreation.RustFullNames.PathSep
 import io.joern.rust2cpg.parser.RustNodeSyntax.*
 import io.joern.x2cpg.datastructures.Stack.*
@@ -31,9 +38,9 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
     Option.unless(config.disableFileContent)(parseResult.fileContent).foreach(fileNode.content(_))
 
     val namespaceBlock = globalNamespaceBlockNode()
-    contextStack.pushNamespace(namespaceBlock)
-    val itemAsts = visitModuleItems(sourceFile, sourceFile.item)
-    contextStack.pop()
+    val itemAsts       = contextStack.within(new NamespaceContext(namespaceBlock)) {
+      visitModuleItems(sourceFile, sourceFile.item)
+    }
 
     Ast(fileNode).withChild(Ast(namespaceBlock).withChildren(itemAsts))
   }
@@ -224,9 +231,9 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
         // ```
         // So we don't need to disambiguate its occurrence like in other languages.
         val namespaceBlock = moduleNamespaceBlockNode(module)
-        contextStack.pushNamespace(namespaceBlock)
-        val itemAsts = visitModuleItems(module, itemList.item)
-        contextStack.pop()
+        val itemAsts       = contextStack.within(new NamespaceContext(namespaceBlock)) {
+          visitModuleItems(module, itemList.item)
+        }
         Ast(namespaceBlock).withChildren(itemAsts) :: Nil
     }
   }
@@ -269,25 +276,22 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
   // }
   private def moduleTypeDeclAst(node: RustNode, items: Seq[(Item, Option[Item])]): Ast = {
     val typeDecl = moduleTypeDeclNode(node)
-    contextStack.pushTypeDecl(typeDecl)
+    contextStack.within(new TypeDeclContext(typeDecl)) {
+      val clinitMethod               = methodNode(node, Defines.StaticInitMethodName)
+      val (memberDeclAsts, stmtAsts) = contextStack.within(new MethodContext(clinitMethod)) {
+        lowerModuleConstsAndStatics(typeDecl.fullName, items)
+      }
 
-    val clinitMethod = methodNode(node, Defines.StaticInitMethodName)
-    contextStack.pushMethod(clinitMethod)
+      val clinitAst = methodAst(
+        method = clinitMethod,
+        parameters = Nil,
+        body = blockAst(blockNode(node), stmtAsts.toList),
+        methodReturn = methodReturnNode(node, "()"),
+        modifiers = Seq(modifierNode(node, ModifierTypes.CONSTRUCTOR), modifierNode(node, ModifierTypes.STATIC))
+      )
 
-    val (memberDeclAsts, stmtAsts) = lowerModuleConstsAndStatics(typeDecl.fullName, items)
-
-    contextStack.pop()
-    contextStack.pop()
-
-    val clinitAst = methodAst(
-      method = clinitMethod,
-      parameters = Nil,
-      body = blockAst(blockNode(node), stmtAsts.toList),
-      methodReturn = methodReturnNode(node, "()"),
-      modifiers = Seq(modifierNode(node, ModifierTypes.CONSTRUCTOR), modifierNode(node, ModifierTypes.STATIC))
-    )
-
-    Ast(typeDecl).withChildren(memberDeclAsts).withChild(clinitAst)
+      Ast(typeDecl).withChildren(memberDeclAsts).withChild(clinitAst)
+    }
   }
 
   private def lowerModuleConstsAndStatics(
@@ -757,12 +761,13 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
     val methodMods = Seq(modifierNode(fn, ModifierTypes.VIRTUAL))
     val attributes = fn.anyAttr.flatMap(visitAnyAttr)
 
-    contextStack.pushMethod(method)
-    val (paramAsts, paramAssignmentAsts) = lowerParamList(fn.paramList)
-    val bodyAst                          = fn.blockExpr
-      .map(blockExpr => lowerFnBody(blockExpr, blockNode(blockExpr), paramAssignmentAsts))
-      .getOrElse(blockAst(blockNode(fn), paramAssignmentAsts.toList))
-    contextStack.pop()
+    val (paramAsts, bodyAst) = contextStack.within(new MethodContext(method)) {
+      val (paramAsts, paramAssignmentAsts) = lowerParamList(fn.paramList)
+      val bodyAst                          = fn.blockExpr
+        .map(blockExpr => lowerFnBody(blockExpr, blockNode(blockExpr), paramAssignmentAsts))
+        .getOrElse(blockAst(blockNode(fn), paramAssignmentAsts.toList))
+      (paramAsts, bodyAst)
+    }
 
     val typeDecl = typeDeclForFn(fn, method)
     addDetachedAst(Ast(typeDecl))
@@ -821,14 +826,15 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
   private def lowerImplFor(impl: Impl): Ast = {
     impl.typ match {
       case implTrait :: implType :: Nil =>
-        val typeDecl = typeDeclForTraitImpl(impl, implTrait, implType)
-        contextStack.pushTypeDecl(typeDecl)
-        val methodAsts      = impl.assocItemList.assocItem.collect { case fn: Fn => fn }.flatMap(visitAssocFn)
-        val constMemberAsts = impl.assocItemList.assocItem.collect {
-          case const: Const if const.name.isDefined =>
-            Ast(memberForAssocConst(const)).withChildren(const.anyAttr.flatMap(visitAnyAttr))
+        val typeDecl                      = typeDeclForTraitImpl(impl, implTrait, implType)
+        val (methodAsts, constMemberAsts) = contextStack.within(new TypeDeclContext(typeDecl)) {
+          val methodAsts      = impl.assocItemList.assocItem.collect { case fn: Fn => fn }.flatMap(visitAssocFn)
+          val constMemberAsts = impl.assocItemList.assocItem.collect {
+            case const: Const if const.name.isDefined =>
+              Ast(memberForAssocConst(const)).withChildren(const.anyAttr.flatMap(visitAnyAttr))
+          }
+          (methodAsts, constMemberAsts)
         }
-        contextStack.pop()
         val attributes = impl.anyAttr.flatMap(visitAnyAttr)
         addDetachedBindingAsts(typeDecl, methodAsts, signature = typeFullNameForType(implTrait))
         Ast(typeDecl).withChildren(methodAsts ++ attributes ++ constMemberAsts)
@@ -840,13 +846,13 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
   // items as detached Asts. The AstLinker pass shall later create the appropriate Ast edges.
   // TODO: lower the RHS of assoc const.
   private def lowerInherentImplAsDetachedAst(impl: Impl): Unit = {
-    contextStack.pushTypeDecl(typeDeclForImpl(impl))
-    val itemAsts = impl.assocItemList.assocItem.collect {
-      case fn: Fn                               => visitAssocFn(fn)
-      case const: Const if const.name.isDefined =>
-        Ast(memberForAssocConst(const)).withChildren(const.anyAttr.flatMap(visitAnyAttr)) :: Nil
+    val itemAsts = contextStack.within(new TypeDeclContext(typeDeclForImpl(impl))) {
+      impl.assocItemList.assocItem.collect {
+        case fn: Fn                               => visitAssocFn(fn)
+        case const: Const if const.name.isDefined =>
+          Ast(memberForAssocConst(const)).withChildren(const.anyAttr.flatMap(visitAnyAttr)) :: Nil
+      }
     }
-    contextStack.pop()
     itemAsts.flatten.foreach(addDetachedAst)
   }
 
@@ -878,13 +884,15 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
       code = code(trait_),
       genericSignature = Some(fullName)
     )
-    contextStack.pushTypeDecl(typeDecl)
-    val methodAsts = trait_.assocItemList.toSeq.flatMap(_.assocItem).collect { case fn: Fn => fn }.flatMap(visitAssocFn)
-    val constMemberAsts = trait_.assocItemList.toSeq.flatMap(_.assocItem).collect {
-      case const: Const if const.name.isDefined =>
-        Ast(memberForAssocConst(const)).withChildren(const.anyAttr.flatMap(visitAnyAttr))
+    val (methodAsts, constMemberAsts) = contextStack.within(new TypeDeclContext(typeDecl)) {
+      val methodAsts =
+        trait_.assocItemList.toSeq.flatMap(_.assocItem).collect { case fn: Fn => fn }.flatMap(visitAssocFn)
+      val constMemberAsts = trait_.assocItemList.toSeq.flatMap(_.assocItem).collect {
+        case const: Const if const.name.isDefined =>
+          Ast(memberForAssocConst(const)).withChildren(const.anyAttr.flatMap(visitAnyAttr))
+      }
+      (methodAsts, constMemberAsts)
     }
-    contextStack.pop()
     val attributes = trait_.anyAttr.flatMap(visitAnyAttr)
     addDetachedBindingAsts(typeDecl, methodAsts, signature = fullName)
     Ast(typeDecl).withChildren(methodAsts).withChildren(attributes).withChildren(constMemberAsts)
@@ -893,9 +901,9 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
   // BlockExpr =
   //  AnyAttr* Label? (TryBlockModifier | 'unsafe' | ('async' 'move'?) | ('gen' 'move'?) | 'const') StmtList
   private def visitBlockExpr(blockExpr: BlockExpr, lowerTail: Expr => Ast = visitExpr): Ast = {
-    contextStack.pushBlock()
-    val stmts = visitStmtList(blockExpr.stmtList, lowerTail)
-    contextStack.pop()
+    val stmts = contextStack.within(new BlockContext) {
+      visitStmtList(blockExpr.stmtList, lowerTail)
+    }
     val block = blockNode(blockExpr)
     Ast(block).withChildren(stmts)
   }
@@ -1275,9 +1283,9 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
         arguments = Seq(mkTmpIdentAst(), visitRhsExpr(tailExpr))
       )
 
-    contextStack.pushBlock()
-    val stmtAsts = visitStmtList(blockExpr.stmtList, mkTmpAssignAst)
-    contextStack.pop()
+    val stmtAsts = contextStack.within(new BlockContext) {
+      visitStmtList(blockExpr.stmtList, mkTmpAssignAst)
+    }
 
     blockAst(
       blockNode = blockNode(blockExpr, code(blockExpr), typeFullName),
@@ -1307,14 +1315,14 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
     val tmpAssignAst  =
       callAst(assignmentNode(letExpr, s"$tmpName = ${code(letExpr.expr)}"), Seq(mkTmpIdentAst(), exprAst))
 
-    contextStack.pushBlock()
-    val localAsts   = createLocalsForBindings(collectPatternBindings(letExpr.pat))
-    val assignments = createAssignmentsForPattern(letExpr.pat, mkTmpIdentAst)
-    val bodyAsts    = visitStmtList(ifExpr.thenBranch.stmtList, lowerTail)
-    contextStack.pop()
+    val thenAst = contextStack.within(new BlockContext) {
+      val localAsts   = createLocalsForBindings(collectPatternBindings(letExpr.pat))
+      val assignments = createAssignmentsForPattern(letExpr.pat, mkTmpIdentAst)
+      val bodyAsts    = visitStmtList(ifExpr.thenBranch.stmtList, lowerTail)
+      blockAst(blockNode(ifExpr.thenBranch), (localAsts ++ assignments ++ bodyAsts).toList)
+    }
 
     val conditionAst = Ast(unknownNode(letExpr.pat, code(letExpr.pat)))
-    val thenAst      = blockAst(blockNode(ifExpr.thenBranch), (localAsts ++ assignments ++ bodyAsts).toList)
     val elseAst      = ifExpr.elseBranch.map(lowerElseBranch(_, lowerTail))
     val ifAst        = ifThenElseAst(ifExpr, Some(conditionAst), thenAst, elseAst)
 
@@ -1341,10 +1349,11 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
   //   }
   // }
   private def lowerIfLetChain(ifExpr: IfExpr, binExpr: BinExpr, lowerTail: Expr => Ast): Ast = {
-    contextStack.pushBlock()
-    val (bindingAsts, conditionAst) = lowerLetChain(binExpr)
-    val thenAst                     = visitBlockExpr(ifExpr.thenBranch, lowerTail)
-    contextStack.pop()
+    val (bindingAsts, conditionAst, thenAst) = contextStack.within(new BlockContext) {
+      val (bindingAsts, conditionAst) = lowerLetChain(binExpr)
+      val thenAst                     = visitBlockExpr(ifExpr.thenBranch, lowerTail)
+      (bindingAsts, conditionAst, thenAst)
+    }
 
     val elseAst = ifExpr.elseBranch.map(lowerElseBranch(_, lowerTail))
     val ifAst   = ifThenElseAst(ifExpr, Some(conditionAst), thenAst, elseAst)
@@ -1426,25 +1435,25 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
   //   body
   // }
   private def lowerWhileLet(whileExpr: WhileExpr, letExpr: LetExpr): Ast = {
-    contextStack.pushBlock()
-    val tmpName       = contextStack.nextTmpName()
-    val exprAst       = visitRhsExpr(letExpr.expr)
-    val typeFullName  = exprAst.rootType.getOrElse(Defines.Any)
-    val tmpLocalAst   = localAst(letExpr, tmpName, tmpName, typeFullName)
-    val mkTmpIdentAst = () => identifierAst(letExpr, tmpName, tmpName, typeFullName)
-    val tmpAssignAst  =
-      callAst(assignmentNode(letExpr, s"$tmpName = ${code(letExpr.expr)}"), Seq(mkTmpIdentAst(), exprAst))
+    val bodyAst = contextStack.within(new BlockContext) {
+      val tmpName       = contextStack.nextTmpName()
+      val exprAst       = visitRhsExpr(letExpr.expr)
+      val typeFullName  = exprAst.rootType.getOrElse(Defines.Any)
+      val tmpLocalAst   = localAst(letExpr, tmpName, tmpName, typeFullName)
+      val mkTmpIdentAst = () => identifierAst(letExpr, tmpName, tmpName, typeFullName)
+      val tmpAssignAst  =
+        callAst(assignmentNode(letExpr, s"$tmpName = ${code(letExpr.expr)}"), Seq(mkTmpIdentAst(), exprAst))
 
-    val localAsts   = createLocalsForBindings(collectPatternBindings(letExpr.pat))
-    val assignments = createAssignmentsForPattern(letExpr.pat, mkTmpIdentAst)
-    val bodyAsts    = visitStmtList(whileExpr.blockExpr.stmtList)
-    contextStack.pop()
+      val localAsts   = createLocalsForBindings(collectPatternBindings(letExpr.pat))
+      val assignments = createAssignmentsForPattern(letExpr.pat, mkTmpIdentAst)
+      val bodyAsts    = visitStmtList(whileExpr.blockExpr.stmtList)
+      blockAst(
+        blockNode(whileExpr.blockExpr),
+        (tmpLocalAst +: tmpAssignAst +: (localAsts ++ assignments ++ bodyAsts)).toList
+      )
+    }
 
     val conditionAst = Ast(unknownNode(letExpr.pat, code(letExpr.pat)))
-    val bodyAst      = blockAst(
-      blockNode(whileExpr.blockExpr),
-      (tmpLocalAst +: tmpAssignAst +: (localAsts ++ assignments ++ bodyAsts)).toList
-    )
     whileAst(whileExpr, Some(conditionAst), Seq(bodyAst))
   }
 
@@ -1468,10 +1477,11 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
   //   }
   // }
   private def lowerWhileLetChain(whileExpr: WhileExpr, binExpr: BinExpr): Ast = {
-    contextStack.pushBlock()
-    val (bindingAsts, conditionAst) = lowerLetChain(binExpr)
-    val thenAst                     = visitBlockExpr(whileExpr.blockExpr)
-    contextStack.pop()
+    val (bindingAsts, conditionAst, thenAst) = contextStack.within(new BlockContext) {
+      val (bindingAsts, conditionAst) = lowerLetChain(binExpr)
+      val thenAst                     = visitBlockExpr(whileExpr.blockExpr)
+      (bindingAsts, conditionAst, thenAst)
+    }
 
     val elseAst = blockAst(blockNode(whileExpr), List(breakAst(whileExpr, "break")))
     val ifAst   = ifThenElseAst(whileExpr, Some(conditionAst), thenAst, Some(elseAst))
@@ -1559,26 +1569,29 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
       callAst(nextCall, Seq.empty, base = Some(identifierAst(forExpr.pat, tmpName, tmpName, Defines.Any)))
     }
 
-    contextStack.pushBlock()
-    val bindings    = collectPatternBindings(forExpr.pat)
-    val localAsts   = createLocalsForBindings(bindings)
-    val bindingAsts = if (bindings.length == 1) {
-      localAsts ++ createAssignmentsForPattern(forExpr.pat, mkNextAst)
-    } else {
-      val itemName       = contextStack.nextTmpName()
-      val itemLocalAst   = localAst(forExpr.pat, itemName, itemName, typeFullName)
-      val mkItemIdentAst = () => identifierAst(forExpr.pat, itemName, itemName, typeFullName)
-      val nextAst        = mkNextAst()
-      val itemAssignAst  =
-        callAst(assignmentNode(forExpr.pat, s"$itemName = ${nextAst.rootCodeOrEmpty}"), Seq(mkItemIdentAst(), nextAst))
-      val assignments = createAssignmentsForPattern(forExpr.pat, mkItemIdentAst)
+    val bodyAst = contextStack.within(new BlockContext) {
+      val bindings    = collectPatternBindings(forExpr.pat)
+      val localAsts   = createLocalsForBindings(bindings)
+      val bindingAsts = if (bindings.length == 1) {
+        localAsts ++ createAssignmentsForPattern(forExpr.pat, mkNextAst)
+      } else {
+        val itemName       = contextStack.nextTmpName()
+        val itemLocalAst   = localAst(forExpr.pat, itemName, itemName, typeFullName)
+        val mkItemIdentAst = () => identifierAst(forExpr.pat, itemName, itemName, typeFullName)
+        val nextAst        = mkNextAst()
+        val itemAssignAst  =
+          callAst(
+            assignmentNode(forExpr.pat, s"$itemName = ${nextAst.rootCodeOrEmpty}"),
+            Seq(mkItemIdentAst(), nextAst)
+          )
+        val assignments = createAssignmentsForPattern(forExpr.pat, mkItemIdentAst)
 
-      (itemLocalAst +: localAsts) ++ (itemAssignAst +: assignments)
+        (itemLocalAst +: localAsts) ++ (itemAssignAst +: assignments)
+      }
+
+      val stmts = visitStmtList(forExpr.blockExpr.stmtList)
+      Ast(blockNode(forExpr.blockExpr)).withChildren(bindingAsts ++ stmts)
     }
-
-    val stmts = visitStmtList(forExpr.blockExpr.stmtList)
-    contextStack.pop()
-    val bodyAst      = Ast(blockNode(forExpr.blockExpr)).withChildren(bindingAsts ++ stmts)
     val conditionAst = Ast(unknownNode(forExpr, code(forExpr)))
     val whileLoopAst = whileAst(forExpr, Some(conditionAst), Seq(bodyAst))
 
@@ -1703,34 +1716,31 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
   private def allocBlockAst(node: RustNode, tmpName: String, typeFullName: String)(
     body: (RustNode => Ast) => Seq[Ast]
   ): Ast = {
-    contextStack.pushBlock()
+    contextStack.within(new BlockContext) {
+      // LOCAL tmp
+      val localAst_ = localAst(node, tmpName, tmpName, typeFullName)
 
-    // LOCAL tmp
-    val localAst_ = localAst(node, tmpName, tmpName, typeFullName)
+      def mkTmpIdent(node: RustNode): Ast = {
+        identifierAst(node, tmpName, tmpName, typeFullName)
+      }
 
-    def mkTmpIdent(node: RustNode): Ast = {
-      identifierAst(node, tmpName, tmpName, typeFullName)
+      // tmp = <operator>.alloc
+      val allocAssignAst = {
+        val tmpAst    = mkTmpIdent(node)
+        val allocCall = operatorCallNode(node, Operators.alloc, Operators.alloc, Some(typeFullName))
+        callAst(assignmentNode(node, s"$tmpName = ${Operators.alloc}"), Seq(tmpAst, Ast(allocCall)))
+      }
+
+      // <body>
+      val bodyAst = body(mkTmpIdent)
+
+      // tmp
+      val retAst = mkTmpIdent(node)
+
+      // BLOCK { ... }
+      val block = blockNode(node, code(node), typeFullName)
+      Ast(block).withChildren(Seq(localAst_, allocAssignAst) ++ bodyAst ++ Seq(retAst))
     }
-
-    // tmp = <operator>.alloc
-    val allocAssignAst = {
-      val tmpAst    = mkTmpIdent(node)
-      val allocCall = operatorCallNode(node, Operators.alloc, Operators.alloc, Some(typeFullName))
-      callAst(assignmentNode(node, s"$tmpName = ${Operators.alloc}"), Seq(tmpAst, Ast(allocCall)))
-    }
-
-    // <body>
-    val bodyAst = body(mkTmpIdent)
-
-    // tmp
-    val retAst = mkTmpIdent(node)
-
-    // BLOCK { ... }
-    val block    = blockNode(node, code(node), typeFullName)
-    val blockAst = Ast(block).withChildren(Seq(localAst_, allocAssignAst) ++ bodyAst ++ Seq(retAst))
-
-    contextStack.pop()
-    blockAst
   }
 
   // ArrayExpr =
@@ -1841,9 +1851,9 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
     val typeDecl          = typeDeclForEnum(enum_, inheritsFrom)
     val attributes        = enum_.anyAttr.flatMap(visitAnyAttr)
 
-    contextStack.pushTypeDecl(typeDecl)
-    val variantAsts = enum_.variantList.variant.flatMap(lowerVariant(_, typeDecl.fullName))
-    contextStack.pop()
+    val variantAsts = contextStack.within(new TypeDeclContext(typeDecl)) {
+      enum_.variantList.variant.flatMap(lowerVariant(_, typeDecl.fullName))
+    }
 
     Ast(typeDecl).withChildren(variantAsts).withChildren(attributes)
   }
@@ -1866,9 +1876,9 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
     val typeDecl   = typeDeclForVariant(variant, name, enumFullName)
     val attributes = variant.anyAttr.flatMap(visitAnyAttr)
 
-    contextStack.pushTypeDecl(typeDecl)
-    val ctorAst = structCtorMethodAst(variant, typeDecl, Nil)
-    contextStack.pop()
+    val ctorAst = contextStack.within(new TypeDeclContext(typeDecl)) {
+      structCtorMethodAst(variant, typeDecl, Nil)
+    }
 
     Ast(typeDecl).withChild(ctorAst).withChildren(attributes)
   }
@@ -1882,9 +1892,9 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
     val typeDecl   = typeDeclForVariant(variant, name, enumFullName)
     val attributes = variant.anyAttr.flatMap(visitAnyAttr)
 
-    contextStack.pushTypeDecl(typeDecl)
-    val ctorAst = structCtorMethodAst(variant, typeDecl, recordFieldData(recordFieldList))
-    contextStack.pop()
+    val ctorAst = contextStack.within(new TypeDeclContext(typeDecl)) {
+      structCtorMethodAst(variant, typeDecl, recordFieldData(recordFieldList))
+    }
 
     Ast(typeDecl)
       .withChildren(visitRecordFieldList(recordFieldList) :+ ctorAst)
@@ -1902,9 +1912,9 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
     val ctorFullName = variant.methodFullName.getOrElse(typeDecl.fullName)
     val attributes   = variant.anyAttr.flatMap(visitAnyAttr)
 
-    contextStack.pushTypeDecl(typeDecl)
-    val ctorAst = structCtorMethodAst(variant, typeDecl, fields)
-    contextStack.pop()
+    val ctorAst = contextStack.within(new TypeDeclContext(typeDecl)) {
+      structCtorMethodAst(variant, typeDecl, fields)
+    }
 
     val typeDeclAst =
       Ast(typeDecl)
@@ -1939,9 +1949,9 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
     val typeDecl          = typeDeclForStruct(struct, inheritsFrom)
     val attributes        = struct.anyAttr.flatMap(visitAnyAttr)
 
-    contextStack.pushTypeDecl(typeDecl)
-    val ctorAst = structCtorMethodAst(struct, typeDecl, Nil)
-    contextStack.pop()
+    val ctorAst = contextStack.within(new TypeDeclContext(typeDecl)) {
+      structCtorMethodAst(struct, typeDecl, Nil)
+    }
 
     Ast(typeDecl).withChild(ctorAst).withChildren(attributes)
   }
@@ -1961,9 +1971,9 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
     val typeDecl          = typeDeclForStruct(struct, inheritsFrom)
     val attributes        = struct.anyAttr.flatMap(visitAnyAttr)
 
-    contextStack.pushTypeDecl(typeDecl)
-    val ctorAst = structCtorMethodAst(struct, typeDecl, recordFieldData(recordFieldList))
-    contextStack.pop()
+    val ctorAst = contextStack.within(new TypeDeclContext(typeDecl)) {
+      structCtorMethodAst(struct, typeDecl, recordFieldData(recordFieldList))
+    }
 
     Ast(typeDecl)
       .withChildren(visitRecordFieldList(recordFieldList) :+ ctorAst)
@@ -1995,9 +2005,9 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
     val fields            = tupleStructFieldData(tupleFieldList)
     val attributes        = struct.anyAttr.flatMap(visitAnyAttr)
 
-    contextStack.pushTypeDecl(typeDecl)
-    val ctorAst = structCtorMethodAst(struct, typeDecl, fields)
-    contextStack.pop()
+    val ctorAst = contextStack.within(new TypeDeclContext(typeDecl)) {
+      structCtorMethodAst(struct, typeDecl, fields)
+    }
 
     val typeDeclAst =
       Ast(typeDecl)
@@ -2024,9 +2034,6 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
     val fnName = typeDecl.name
     val method = methodNode(node, fnName).code(fnName).fullName(fullName)
 
-    contextStack.pushMethod(method)
-    val tmpName = contextStack.nextTmpName()
-
     val fieldParams = fields.zipWithIndex.map { case (fieldData, index) =>
       parameterInNode(
         node = fieldData.node,
@@ -2039,44 +2046,47 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
       )
     }
 
-    val local = localNode(node, tmpName, tmpName, typeDecl.fullName)
+    val bodyAst = contextStack.within(new MethodContext(method)) {
+      val tmpName = contextStack.nextTmpName()
 
-    // tmp = <operator>.alloc
-    val allocAssignAst = {
-      val allocCall   = operatorCallNode(node, Operators.alloc, Operators.alloc, Some(typeDecl.fullName))
-      val tmpIdentAst = Ast(identifierNode(node, tmpName, tmpName, typeDecl.fullName))
-      callAst(assignmentNode(node, s"$tmpName = ${Operators.alloc}"), Seq(tmpIdentAst, Ast(allocCall)))
-    }
+      val local = localNode(node, tmpName, tmpName, typeDecl.fullName)
 
-    // Foo::<init>(tmp, 0, 1, ...)
-    val initCallAst = {
-      val initName = Defines.ConstructorMethodName
-      val initCode = s"$fnName::$initName(${(tmpName +: fields.map(_.name)).mkString(", ")})"
-      val initCall = callNode(
-        node = node,
-        code = initCode,
-        name = initName,
-        methodFullName = combineRustFullName(typeDecl.fullName, initName),
-        dispatchType = DispatchTypes.STATIC_DISPATCH,
-        signature = None,
-        typeFullName = Some("()")
-      )
-      val tmpIdentAst = Ast(identifierNode(node, tmpName, tmpName, typeDecl.fullName))
-      val fieldArgs   = fields.map { fieldData =>
-        Ast(identifierNode(fieldData.node, fieldData.name, fieldData.name, fieldData.typ))
+      // tmp = <operator>.alloc
+      val allocAssignAst = {
+        val allocCall   = operatorCallNode(node, Operators.alloc, Operators.alloc, Some(typeDecl.fullName))
+        val tmpIdentAst = Ast(identifierNode(node, tmpName, tmpName, typeDecl.fullName))
+        callAst(assignmentNode(node, s"$tmpName = ${Operators.alloc}"), Seq(tmpIdentAst, Ast(allocCall)))
       }
 
-      callAst(initCall, fieldArgs, base = Some(tmpIdentAst))
+      // Foo::<init>(tmp, 0, 1, ...)
+      val initCallAst = {
+        val initName = Defines.ConstructorMethodName
+        val initCode = s"$fnName::$initName(${(tmpName +: fields.map(_.name)).mkString(", ")})"
+        val initCall = callNode(
+          node = node,
+          code = initCode,
+          name = initName,
+          methodFullName = combineRustFullName(typeDecl.fullName, initName),
+          dispatchType = DispatchTypes.STATIC_DISPATCH,
+          signature = None,
+          typeFullName = Some("()")
+        )
+        val tmpIdentAst = Ast(identifierNode(node, tmpName, tmpName, typeDecl.fullName))
+        val fieldArgs   = fields.map { fieldData =>
+          Ast(identifierNode(fieldData.node, fieldData.name, fieldData.name, fieldData.typ))
+        }
+
+        callAst(initCall, fieldArgs, base = Some(tmpIdentAst))
+      }
+
+      // return tmp
+      val retAst = returnAst(
+        returnNode(node, s"return $tmpName"),
+        Seq(Ast(identifierNode(node, tmpName, tmpName, typeDecl.fullName)))
+      )
+
+      blockAst(blockNode(node), List(Ast(local), allocAssignAst, initCallAst, retAst))
     }
-
-    // return tmp
-    val retAst = returnAst(
-      returnNode(node, s"return $tmpName"),
-      Seq(Ast(identifierNode(node, tmpName, tmpName, typeDecl.fullName)))
-    )
-
-    val bodyAst = blockAst(blockNode(node), List(Ast(local), allocAssignAst, initCallAst, retAst))
-    contextStack.pop()
 
     // The ctor can also be passed as a fn pointer/methodRef, so it needs the ::{fn} typeDecl
     // like any other fn.
@@ -2348,29 +2358,29 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
   }
 
   private def lowerMatchArm(matchArm: MatchArm, mkSourceAst: () => Ast, lowerTail: Expr => Ast): Seq[Ast] = {
-    contextStack.pushBlock()
-    val bindingAsts = createLocalsForBindings(collectPatternBindings(matchArm.pat)) ++ createAssignmentsForPattern(
-      matchArm.pat,
-      mkSourceAst
-    )
-    val mkArmBodyAst = () =>
-      matchArm.expr match {
-        case blockExpr: BlockExpr => visitBlockExpr(blockExpr, lowerTail)
-        case expr: Expr           => lowerTail(expr)
+    val matchArmBlock = contextStack.within(new BlockContext) {
+      val bindingAsts = createLocalsForBindings(collectPatternBindings(matchArm.pat)) ++ createAssignmentsForPattern(
+        matchArm.pat,
+        mkSourceAst
+      )
+      val mkArmBodyAst = () =>
+        matchArm.expr match {
+          case blockExpr: BlockExpr => visitBlockExpr(blockExpr, lowerTail)
+          case expr: Expr           => lowerTail(expr)
+        }
+      val bodyAsts = matchArm.matchGuard match {
+        case Some(matchGuard) =>
+          val (guardBindingAsts, conditionAst) = lowerLetChain(matchGuard.expr)
+          guardBindingAsts :+ ifThenElseAst(matchGuard, Some(conditionAst), mkArmBodyAst(), None)
+        case None =>
+          mkArmBodyAst() :: Nil
       }
-    val bodyAsts = matchArm.matchGuard match {
-      case Some(matchGuard) =>
-        val (guardBindingAsts, conditionAst) = lowerLetChain(matchGuard.expr)
-        guardBindingAsts :+ ifThenElseAst(matchGuard, Some(conditionAst), mkArmBodyAst(), None)
-      case None =>
-        mkArmBodyAst() :: Nil
+      blockAst(blockNode(matchArm), (bindingAsts ++ bodyAsts).toList)
     }
-    contextStack.pop()
     val caseCode = matchArm.matchGuard match {
       case Some(matchGuard) => s"${code(matchArm.pat)} ${code(matchGuard)}"
       case None             => code(matchArm.pat)
     }
-    val matchArmBlock = blockAst(blockNode(matchArm), (bindingAsts ++ bodyAsts).toList)
     val jumpTargetAst = Ast(jumpTargetNode(matchArm.pat, s"case $caseCode", caseCode))
     Seq(jumpTargetAst, matchArmBlock)
   }
@@ -2390,9 +2400,9 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
       EvaluationStrategies.BY_REFERENCE
     }
 
-    contextStack.pushClosure(method, methodRef, block, evaluationStrategy)
-    lowerClosureExprAsDetachedAst(closureExpr, method, block)
-    contextStack.pop()
+    contextStack.within(new ClosureContext(method, methodRef, block, evaluationStrategy)) {
+      lowerClosureExprAsDetachedAst(closureExpr, method, block)
+    }
 
     val typeDecl = typeDeclForClosure(closureExpr, method)
     addDetachedAst(Ast(typeDecl))
