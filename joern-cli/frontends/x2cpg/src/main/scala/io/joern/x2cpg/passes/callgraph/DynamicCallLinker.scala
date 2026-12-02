@@ -77,8 +77,9 @@ class DynamicCallLinker(cpg: Cpg) extends CpgPass(cpg) {
       typeDecl <- cpg.typeDecl
       // a method defined outside its type's declaration (a C++ member defined out of line) is bound there, not its AST child
       method <- typeDecl._methodViaAstOut ++ typeDecl.bindsOut.flatMap(_.refOut).collectAll[Method].filter { bound =>
-        // its own method, not an inherited or external one that its vtable lists; a binding may have no REF
-        isC && !bound.isExternal && bound.fullName.startsWith(s"${typeDecl.fullName}.") && !bound._astIn.exists {
+        // its own method, not an inherited or external one that its vtable lists, nor one of a nested class; a binding
+        // may have no REF
+        isC && !bound.isExternal && declaringTypeFullName(bound) == typeDecl.fullName && !bound._astIn.exists {
           case _: TypeDecl => true
           case _           => false
         }
@@ -100,6 +101,12 @@ class DynamicCallLinker(cpg: Cpg) extends CpgPass(cpg) {
       }
     }
   }
+
+  /** Returns the full name of the class whose member the method is: the method's full name without its name and
+    * signature.
+    */
+  private def declaringTypeFullName(method: Method): String =
+    method.fullName.stripSuffix(s":${method.signature}").stripSuffix(s".${method.name}")
 
   /** Recursively returns all the sub-types of the given type declaration. Does account for circular hierarchies.
     */

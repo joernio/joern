@@ -319,5 +319,43 @@ class VirtualDispatchTests extends C2CpgSuite(FileDefaults.CppExt) {
       callees(cpg, "p->v(1)") shouldBe List("A.v:void(int)", "D.v:void(int)")
       callees(cpg, "p->v(2)") shouldBe List("B.v:void(int)", "D.v:void(int)")
     }
+
+    "keep the members of a nested class, defined outside it, apart from those of the enclosing class" in {
+      val cpg = code("""
+          |struct Outer {
+          |  struct Inner { virtual void f(int); };
+          |  virtual void f(int);
+          |};
+          |struct InnerD : Outer::Inner { void f(int) override; };
+          |struct OuterD : Outer { void f(int) override; };
+          |struct OuterE : OuterD {};
+          |void Outer::Inner::f(int) {}
+          |void Outer::f(int) {}
+          |void InnerD::f(int) {}
+          |void OuterD::f(int) {}
+          |void viaInner(Outer::Inner *p) { p->f(1); }
+          |void viaOuter(Outer *p) { p->f(2); }
+          |void viaOuterE(OuterE *p) { p->f(3); }
+          |""".stripMargin)
+      callees(cpg, "p->f(1)") shouldBe List("InnerD.f:void(int)", "Outer.Inner.f:void(int)")
+      callees(cpg, "p->f(2)") shouldBe List("Outer.f:void(int)", "OuterD.f:void(int)")
+      callees(cpg, "p->f(3)") shouldBe List("OuterD.f:void(int)")
+    }
+
+    "find the members of a class template, defined outside it, and their overrides" in {
+      val cpg = code("""
+          |template <typename T> struct Box { virtual void take(int); };
+          |template <typename T> void Box<T>::take(int) {}
+          |template <typename T> struct Cell : Box<T> { void take(int) override; };
+          |template <typename T> void Cell<T>::take(int) {}
+          |struct IntBox : Box<int> { void take(int) override; };
+          |void IntBox::take(int) {}
+          |struct Sub : IntBox {};
+          |void viaBox(Box<int> *b) { b->take(1); }
+          |void viaSub(Sub *s) { s->take(2); }
+          |""".stripMargin)
+      callees(cpg, "b->take(1)") shouldBe List("Box.take:void(int)", "Cell.take:void(int)", "IntBox.take:void(int)")
+      callees(cpg, "s->take(2)") shouldBe List("IntBox.take:void(int)")
+    }
   }
 }
