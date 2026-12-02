@@ -881,7 +881,7 @@ class MacroTestsWithSysroot extends Rust2CpgSuite(noSysRoot = false) {
     // Unknown for now, to be rewritten later as needed.
     "become an unknown node" in {
       inside(cpg.unknown.l) { case includeBytes :: Nil =>
-        includeBytes.code shouldBe "builtin #include_bytes"
+        includeBytes.code shouldBe "k#include_bytes"
       }
     }
   }
@@ -897,7 +897,7 @@ class MacroTestsWithSysroot extends Rust2CpgSuite(noSysRoot = false) {
     // Unknown for now, to be rewritten later as needed.
     "become an unknown node" in {
       inside(cpg.unknown.l) { case cfg :: Nil =>
-        cfg.code shouldBe "builtin #cfg(unix)"
+        cfg.code shouldBe "k#cfg(unix)"
       }
     }
   }
@@ -916,7 +916,7 @@ class MacroTestsWithSysroot extends Rust2CpgSuite(noSysRoot = false) {
     // Unknown for now, to be rewritten later as needed.
     "become an unknown node" in {
       inside(cpg.unknown.l) { case cfg :: Nil =>
-        cfg.code shouldBe "builtin #cfg(unix)"
+        cfg.code shouldBe "k#cfg(unix)"
       }
     }
   }
