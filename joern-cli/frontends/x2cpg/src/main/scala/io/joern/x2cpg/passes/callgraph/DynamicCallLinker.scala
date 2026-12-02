@@ -289,7 +289,7 @@ class DynamicCallLinker(cpg: Cpg) extends CpgPass(cpg) {
       if (isC && call.signature.nonEmpty && call.methodFullName.endsWith(s":${call.signature}")) {
         (call.methodFullName.stripSuffix(s":${call.signature}"), call.signature)
       } else split(call.methodFullName, call.methodFullName.lastIndexOf(":"))
-    val typeDeclFullName = fullName.replace(s".${call.name}", "")
+    val typeDeclFullName = fullName.stripSuffix(s".${call.name}")
     // The receiver's class defines the method: its targets are the method and its overrides in the class's subclasses,
     // which `validM` holds. A method of a superclass that it overrides is not one. Every class that holds a subobject
     // of the receiver's class derives from it, so a virtual base adds no target.

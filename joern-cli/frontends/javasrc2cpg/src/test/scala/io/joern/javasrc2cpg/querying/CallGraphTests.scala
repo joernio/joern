@@ -55,4 +55,18 @@ class CallGraphTests extends JavaSrcCode2CpgFixture {
     cpg.method.name("println").callIn.argument.inCall.name.toSetMutable shouldBe Set("println")
   }
 
+  "a virtual call through a class in a package named like the method" should {
+    lazy val cpg = code("""
+        |package ns.v;
+        |class B { void v() {} }
+        |class Foo extends B {}
+        |class Bar extends Foo { void v() {} }
+        |class Main { void use(Foo p) { p.v(); } }
+        |""".stripMargin)
+
+    "reach the inherited method and its override" in {
+      cpg.call.codeExact("p.v()").callee.fullName.l.sorted shouldBe List("ns.v.B.v:void()", "ns.v.Bar.v:void()")
+    }
+  }
+
 }
