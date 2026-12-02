@@ -328,6 +328,37 @@ class ClassTypeTests extends C2CpgSuite(FileDefaults.CppExt) {
       virtualBases("VP") shouldBe List("Base")
       virtualBases("P") shouldBe empty
     }
+
+    "share one tag per virtual base among the classes of all files" in {
+      val cpg = code(
+        """
+          |struct Base {};
+          |struct Other {};
+          |struct H : virtual Base, virtual Other {};
+          |""".stripMargin,
+        "base.h"
+      ).moreCode(
+        """
+          |#include "base.h"
+          |struct V : virtual Base {};
+          |""".stripMargin,
+        "a.cpp"
+      ).moreCode(
+        """
+          |#include "base.h"
+          |struct W : virtual Base {};
+          |""".stripMargin,
+        "b.cpp"
+      )
+      cpg.tag.nameExact(X2CpgDefines.VirtualBaseTag).value.l.sorted shouldBe List("Base", "Other")
+      cpg.typeDecl
+        .nameExact("H", "V", "W")
+        ._tagViaTaggedByOut
+        .nameExact(X2CpgDefines.VirtualBaseTag)
+        .value
+        .l
+        .sorted shouldBe List("Base", "Base", "Base", "Other")
+    }
   }
 
 }

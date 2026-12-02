@@ -13,6 +13,8 @@ import io.shiftleft.semanticcpg.language.types.structure.NamespaceTraversal
 import org.eclipse.cdt.core.dom.ast.{IASTNode, IASTTranslationUnit}
 import org.slf4j.{Logger, LoggerFactory}
 
+import scala.collection.mutable
+
 /** Translates the Eclipse CDT AST into a CPG AST. */
 class AstCreator(
   val filename: String,
@@ -44,6 +46,9 @@ class AstCreator(
   protected val methodAstParentStack: Stack[NewNode] = new Stack()
   protected val typeRefIdStack: Stack[NewTypeRef]    = new Stack()
 
+  // Each class's TYPE_DECL with the full name of each of its virtual bases; the AstCreationPass tags them
+  protected val virtualBases: mutable.ArrayBuffer[(NewTypeDecl, String)] = mutable.ArrayBuffer.empty
+
   def createAst(): DiffGraphBuilder = {
     val fileContent = if (!config.disableFileContent) Option(cdtAst.getRawSignature) else None
     val fileNode    = NewFile().name(fileName(cdtAst)).order(0)
@@ -51,6 +56,7 @@ class AstCreator(
     val ast = Ast(fileNode).withChild(astForTranslationUnit(cdtAst))
     Ast.storeInDiffGraph(ast, diffGraph)
     scope.createVariableReferenceLinks(diffGraph, filename)
+    accumulator.registerVirtualBases(virtualBases)
     diffGraph
   }
 

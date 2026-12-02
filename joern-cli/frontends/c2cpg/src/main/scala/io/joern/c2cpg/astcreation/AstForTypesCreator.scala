@@ -515,10 +515,7 @@ trait AstForTypesCreator { this: AstCreator =>
         val node = typeDeclNode(c, name, fullName, filename, codeString, inherits = baseClassList, alias = alias)
         // all paths to a virtual base share one subobject of it ([class.mi]/4), so the linker must tell them apart
         baseSpecifiers.zip(baseClassList).collect { case (base, baseClass) if base.isVirtual => baseClass }.foreach {
-          baseClass =>
-            val tag = NewTag().name(X2CpgDefines.VirtualBaseTag).value(baseClass)
-            diffGraph.addNode(tag)
-            diffGraph.addEdge(node, tag, EdgeTypes.TAGGED_BY)
+          baseClass => virtualBases.addOne(node -> baseClass)
         }
         node
       case other =>
