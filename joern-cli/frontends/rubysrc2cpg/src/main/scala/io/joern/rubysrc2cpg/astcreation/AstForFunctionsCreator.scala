@@ -198,14 +198,34 @@ trait AstForFunctionsCreator(implicit withSchemaValidation: ValidationMode) { th
       case x: PublicMethodModifier  => (RubyOperators.publicClassMethod, x: RubyExpression)
     }
 
-    val methodAsts = node.arguments.flatMap {
-      case m: ProcedureDeclaration => astsForStatement(m)
-      case _                       => Nil
-    }
-
-    val argAsts = node.arguments.map(astForExpression)
-    val call    = callNode(expr, code(expr), operatorName, operatorName, DispatchTypes.STATIC_DISPATCH)
+    val (methodAsts, argAsts) = loweredMethodDefinitionArguments(node.arguments)
+    val call                  = callNode(expr, code(expr), operatorName, operatorName, DispatchTypes.STATIC_DISPATCH)
     methodAsts :+ callAst(call, argAsts)
+  }
+
+  protected def loweredMethodDefinitionArguments(arguments: List[RubyExpression]): (Seq[Ast], List[Ast]) = {
+    val methodAsts = arguments.flatMap {
+      case procedure: ProcedureDeclaration => astsForProcedureDeclaration(procedure).filter(_.root.nonEmpty)
+      case _                               => Nil
+    }
+    val argumentAsts = arguments.map {
+      case procedure: ProcedureDeclaration => astForProcedureDeclarationName(procedure)
+      case argument                        => astForExpression(argument)
+    }
+    (methodAsts, argumentAsts)
+  }
+
+  protected def astsForProcedureDeclaration(node: ProcedureDeclaration): Seq[Ast] = {
+    node match {
+      case method: MethodDeclaration                => astForMethodDeclaration(method)
+      case method: SingletonMethodDeclaration       => astForSingletonMethodDeclaration(method)
+      case method: SingletonObjectMethodDeclaration =>
+        astForMethodDeclaration(method, isSingletonObjectMethod = true)
+    }
+  }
+
+  protected def astForProcedureDeclarationName(node: ProcedureDeclaration): Ast = {
+    Ast(literalNode(node, s":${node.methodName}", prefixAsCoreType(Defines.Symbol)))
   }
 
   private def transformAsClosureBody(originNode: RubyExpression, refs: List[Ast], baseStmtBlockAst: Ast): Ast = {

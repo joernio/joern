@@ -349,8 +349,9 @@ trait AstForTypesCreator(implicit withSchemaValidation: ValidationMode) { this: 
       case node: AccessModifier =>
         val modifier = accessModifierType(node)
         node.arguments.foreach {
-          case lit: StaticLiteral => visibilityMap.put(symbolName(lit), modifier)
-          case arr: ArrayLiteral  =>
+          case proc: ProcedureDeclaration => visibilityMap.put(proc.methodName, modifier)
+          case lit: StaticLiteral         => visibilityMap.put(symbolName(lit), modifier)
+          case arr: ArrayLiteral          =>
             arr.elements.foreach(el => visibilityMap.put(symbolName(el), modifier))
           case _ =>
         }

@@ -157,7 +157,7 @@ class AccessModifierTests extends RubyCode2CpgFixture {
     cpg.method("bar").head.isProtected.size shouldBe 1
   }
 
-  "private_class_method with a method declaration should create an operator call" ignore {
+  "private_class_method with a method declaration should create an operator call" in {
     val cpg = code("""
         |class Foo
         | private_class_method def self.bar(x)
@@ -169,7 +169,6 @@ class AccessModifierTests extends RubyCode2CpgFixture {
     inside(cpg.call.nameExact(RubyOperators.privateClassMethod).l) { case modifierCall :: Nil =>
       modifierCall.methodFullName shouldBe RubyOperators.privateClassMethod
       modifierCall.argument.size shouldBe 1
-      modifierCall.argument.head.code shouldBe "bar"
 
       inside(modifierCall.argument.l) { case (sym: Literal) :: Nil =>
         sym.code shouldBe ":bar"
@@ -298,8 +297,7 @@ class AccessModifierTests extends RubyCode2CpgFixture {
     }
   }
 
-  // TODO: MethodDeclaration as argument to AccessModifier needs handling in astForAccessModifier
-  "private def bar should create an operator call with the method definition as argument" ignore {
+  "private def bar should create an operator call with the method definition as argument" in {
     val cpg = code("""
         |class Foo
         |  private def bar
@@ -542,6 +540,56 @@ class AccessModifierTests extends RubyCode2CpgFixture {
         modifierCall.code shouldBe "private_class_method :bar"
       }
     }
+  }
+
+  "inline method definitions passed to access modifiers should lower their bodies" in {
+    val cpg = code("""
+        |class Foo
+        |  private def private_method(value)
+        |    puts(value)
+        |  end
+        |
+        |  protected def protected_method(value)
+        |    puts(value)
+        |  end
+        |
+        |  public def public_method(value)
+        |    puts(value)
+        |  end
+        |end
+        |""".stripMargin)
+
+    cpg.method("private_method").head.isPrivate.size shouldBe 1
+    cpg.method("protected_method").head.isProtected.size shouldBe 1
+    cpg.method("public_method").head.isPublic.size shouldBe 1
+    cpg.method("private_method").body.ast.isCall.name("puts").size shouldBe 1
+    cpg.method("protected_method").body.ast.isCall.name("puts").size shouldBe 1
+    cpg.method("public_method").body.ast.isCall.name("puts").size shouldBe 1
+  }
+
+  "an inline method definition passed to private_class_method should lower its body" in {
+    val cpg = code("""
+        |class Foo
+        |  private_class_method def self.class_method(value)
+        |    puts(value)
+        |  end
+        |end
+        |""".stripMargin)
+
+    cpg.method("class_method").head.isPrivate.size shouldBe 1
+    cpg.method("class_method").body.ast.isCall.name("puts").size shouldBe 1
+  }
+
+  "an inline method definition passed to module_function should lower its body" in {
+    val cpg = code("""
+        |module Foo
+        |  module_function def module_method(value)
+        |    puts(value)
+        |  end
+        |end
+        |""".stripMargin)
+
+    cpg.method("module_method").body.ast.isCall.name("puts").size shouldBe 1
   }
 
 }
