@@ -91,19 +91,27 @@ case class ProgramScope(fileName: String) extends TypeLikeScope {
   override def fullName: String = s"$fileName${Defines.Main}"
 }
 
+/** Identifies whether a visibility entry applies to an instance method or a singleton method.
+  */
+case class MethodVisibilityKey(methodName: String, isSingleton: Boolean)
+
 /** A Ruby module/abstract class.
   * @param fullName
   *   the type full name.
   */
-case class ModuleScope(fullName: String, visibilityMap: Map[String, String] = Map.empty) extends TypeLikeScope
+case class ModuleScope(fullName: String, visibilityMap: Map[MethodVisibilityKey, String] = Map.empty)
+    extends TypeLikeScope
 
 /** A class or interface.
   *
   * @param fullName
   *   the type full name.
   */
-case class TypeScope(fullName: String, fields: List[FieldDecl], visibilityMap: Map[String, String] = Map.empty)
-    extends TypeLikeScope
+case class TypeScope(
+  fullName: String,
+  fields: List[FieldDecl],
+  visibilityMap: Map[MethodVisibilityKey, String] = Map.empty
+) extends TypeLikeScope
 
 /** Represents scope objects that map to a method node.
   */

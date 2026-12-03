@@ -673,9 +673,11 @@ trait AstForExpressionsCreator(implicit withSchemaValidation: ValidationMode) {
       case _: PrivateModifier   => RubyOperators.privateModifier
       case _: ProtectedModifier => RubyOperators.protectedModifier
     }
-    val argAsts = node.arguments.map(astForExpression)
-    val call    = callNode(node, code(node), operatorName, operatorName, DispatchTypes.STATIC_DISPATCH)
-    callAst(call, argAsts)
+    val (methodAsts, argAsts) = loweredMethodDefinitionArguments(node.arguments)
+    val call                  = callNode(node, code(node), operatorName, operatorName, DispatchTypes.STATIC_DISPATCH)
+    val modifierCallAst       = callAst(call, argAsts)
+    if (methodAsts.isEmpty) modifierCallAst
+    else blockAst(blockNode(node), methodAsts.toList :+ modifierCallAst)
   }
 
   protected def astForMethodAccessModifierExpr(node: RubyExpression & MethodAccessModifier): Ast = {
@@ -1041,7 +1043,7 @@ trait AstForExpressionsCreator(implicit withSchemaValidation: ValidationMode) {
     astForDoBlock(node.block).typeRef
   }
 
-  private def astForSingletonObjectMethodDeclaration(node: SingletonObjectMethodDeclaration): Ast = {
+  protected def astForSingletonObjectMethodDeclaration(node: SingletonObjectMethodDeclaration): Ast = {
     val methodAstsWithRefs = astForMethodDeclaration(node, isSingletonObjectMethod = true)
 
     // Set span contents
@@ -1061,19 +1063,11 @@ trait AstForExpressionsCreator(implicit withSchemaValidation: ValidationMode) {
       case assoc: Association => astForKeywordArgument(assoc)
       case block: RubyBlock   =>
         astForDoBlock(block).typeRef
-      case selfMethod: SingletonMethodDeclaration =>
-        // Last element is the method declaration, the prefix methods would be `foo = def foo (...)` pointers in other
-        // contexts, but this would be empty as a method call argument
-        val Seq(_, methodDeclAst) = astForSingletonMethodDeclaration(selfMethod)
-        scope.surroundingTypeFullName.foreach { tfn =>
-          methodDeclAst.root.collect { case m: NewMethod =>
-            m.astParentType(NodeTypes.TYPE_DECL).astParentFullName(s"$tfn<class>")
-          }
-        }
-        Ast.storeInDiffGraph(methodDeclAst, diffGraph)
-        scope.surroundingScopeFullName
-          .map(s => Ast(methodRefNode(node, selfMethod.span.text, s"$s.${selfMethod.methodName}", Defines.Any)))
-          .getOrElse(Ast())
+      case procedure: ProcedureDeclaration =>
+        val methodAsts = astsForProcedureDeclaration(procedure).filter(_.root.nonEmpty)
+        val symbolAst  = astForProcedureDeclarationName(procedure)
+        if (methodAsts.isEmpty) symbolAst
+        else blockAst(blockNode(procedure), methodAsts.toList :+ symbolAst)
       case _ => astForExpression(node)
     }
   }

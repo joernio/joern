@@ -1,7 +1,14 @@
 package io.joern.rubysrc2cpg.astcreation
 
 import io.joern.rubysrc2cpg.astcreation.RubyIntermediateAst.{TypeDeclaration, *}
-import io.joern.rubysrc2cpg.datastructures.{BlockScope, MethodScope, ModuleScope, NamespaceScope, TypeScope}
+import io.joern.rubysrc2cpg.datastructures.{
+  BlockScope,
+  MethodScope,
+  MethodVisibilityKey,
+  ModuleScope,
+  NamespaceScope,
+  TypeScope
+}
 import io.joern.rubysrc2cpg.passes.Defines
 import io.joern.x2cpg.{Ast, ValidationMode}
 import io.shiftleft.codepropertygraph.generated.nodes.*
@@ -325,7 +332,7 @@ trait AstForTypesCreator(implicit withSchemaValidation: ValidationMode) { this: 
     astForMethodDeclaration(methodDecl, useSurroundingTypeFullName = true)
   }
 
-  private def computeVisibilityMap(classBody: StatementList): Map[String, String] = {
+  private def computeVisibilityMap(classBody: StatementList): Map[MethodVisibilityKey, String] = {
     def accessModifierType(node: AccessModifier): String = node match {
       case _: PublicModifier    => ModifierTypes.PUBLIC
       case _: PrivateModifier   => ModifierTypes.PRIVATE
@@ -340,8 +347,16 @@ trait AstForTypesCreator(implicit withSchemaValidation: ValidationMode) { this: 
       }
       .sortBy(el => (el.line.getOrElse(0), el.column.getOrElse(0)))
 
+    def visibilityKey(node: ProcedureDeclaration): MethodVisibilityKey = {
+      val isSingleton = node match {
+        case _: MethodDeclaration => false
+        case _                    => true
+      }
+      MethodVisibilityKey(node.methodName, isSingleton)
+    }
+
     var currentModifier = ModifierTypes.PUBLIC
-    val visibilityMap   = mutable.LinkedHashMap.empty[String, String]
+    val visibilityMap   = mutable.LinkedHashMap.empty[MethodVisibilityKey, String]
 
     allStatements.foreach {
       case node: AccessModifier if node.arguments.isEmpty =>
@@ -349,9 +364,10 @@ trait AstForTypesCreator(implicit withSchemaValidation: ValidationMode) { this: 
       case node: AccessModifier =>
         val modifier = accessModifierType(node)
         node.arguments.foreach {
-          case lit: StaticLiteral => visibilityMap.put(symbolName(lit), modifier)
-          case arr: ArrayLiteral  =>
-            arr.elements.foreach(el => visibilityMap.put(symbolName(el), modifier))
+          case proc: ProcedureDeclaration => visibilityMap.put(visibilityKey(proc), modifier)
+          case lit: StaticLiteral         => visibilityMap.put(MethodVisibilityKey(symbolName(lit), false), modifier)
+          case arr: ArrayLiteral          =>
+            arr.elements.foreach(el => visibilityMap.put(MethodVisibilityKey(symbolName(el), false), modifier))
           case _ =>
         }
       case node: MethodAccessModifier =>
@@ -360,14 +376,14 @@ trait AstForTypesCreator(implicit withSchemaValidation: ValidationMode) { this: 
           case _: PublicMethodModifier  => ModifierTypes.PUBLIC
         }
         node.arguments.foreach {
-          case proc: ProcedureDeclaration => visibilityMap.put(proc.methodName, modifier)
-          case lit: StaticLiteral         => visibilityMap.put(symbolName(lit), modifier)
+          case proc: ProcedureDeclaration => visibilityMap.put(visibilityKey(proc), modifier)
+          case lit: StaticLiteral         => visibilityMap.put(MethodVisibilityKey(symbolName(lit), true), modifier)
           case arr: ArrayLiteral          =>
-            arr.elements.foreach(el => visibilityMap.put(symbolName(el), modifier))
+            arr.elements.foreach(el => visibilityMap.put(MethodVisibilityKey(symbolName(el), true), modifier))
           case _ =>
         }
-      case node: ProcedureDeclaration if !visibilityMap.contains(node.methodName) =>
-        visibilityMap.put(node.methodName, currentModifier)
+      case node: ProcedureDeclaration if !visibilityMap.contains(visibilityKey(node)) =>
+        visibilityMap.put(visibilityKey(node), currentModifier)
       case _ =>
     }
     visibilityMap.toMap

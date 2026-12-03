@@ -53,9 +53,9 @@ trait AstForStatementsCreator(implicit withSchemaValidation: ValidationMode) { t
       case _                                => registerAccessModifier(node)
     }
 
-    val argAsts = node.arguments.map(astForExpression)
-    val call    = callNode(expr, code(expr), operatorName, operatorName, DispatchTypes.STATIC_DISPATCH)
-    callAst(call, argAsts) :: Nil
+    val (methodAsts, argAsts) = loweredMethodDefinitionArguments(node.arguments)
+    val call                  = callNode(expr, code(expr), operatorName, operatorName, DispatchTypes.STATIC_DISPATCH)
+    methodAsts :+ callAst(call, argAsts)
   }
 
   /** Registers the currently set access modifier for the current type (until it is reset later).
