@@ -579,7 +579,7 @@ class AccessModifierTests extends RubyCode2CpgFixture {
     val method = cpg.method("class_method").head
     method.isPrivate.size shouldBe 1
     method.astParentType shouldBe NodeTypes.TYPE_DECL
-    method.astParentFullName shouldBe s"Test0.rb:${Defines.Main}.Foo<class>"
+    method.astParentFullName shouldBe s"Test0.rb:${Defines.Main}.Foo"
     method.body.ast.isCall.name("puts").size shouldBe 1
 
     val member = cpg.member("class_method").head
@@ -637,7 +637,11 @@ class AccessModifierTests extends RubyCode2CpgFixture {
         |end
         |""".stripMargin)
 
-    cpg.method("foo").body.ast.isCall.name("puts").size shouldBe 1
+    val foo = cpg.method("foo").head
+    foo.isPrivate.size shouldBe 1
+    foo.body.ast.isCall.name("puts").size shouldBe 1
+    cpg.methodRef.methodFullName(foo.fullName).size shouldBe 0
+    cpg.typeRef.typeFullName(foo.fullName).size shouldBe 0
   }
 
   "private_class_method on a singleton method should not affect an instance method with the same name" in {
@@ -651,8 +655,46 @@ class AccessModifierTests extends RubyCode2CpgFixture {
         |end
         |""".stripMargin)
 
-    cpg.method.nameExact("foo").isPrivate.size shouldBe 1
-    cpg.method.nameExact("foo").isPublic.size shouldBe 1
+    val foos         = cpg.method.nameExact("foo").l
+    val singletonFoo = foos.filter(_.modifier.modifierType.l.contains(ModifierTypes.STATIC)).head
+    val instanceFoo  = foos.filterNot(_.modifier.modifierType.l.contains(ModifierTypes.STATIC)).head
+
+    singletonFoo.isPrivate.size shouldBe 1
+    instanceFoo.isPublic.size shouldBe 1
+  }
+
+  "singleton methods should have the same AST parent with and without a modifier" in {
+    val classCpg = code("""
+        |class Foo
+        |  def self.plain_foo
+        |  end
+        |
+        |  private_class_method def self.modified_foo
+        |  end
+        |end
+        |""".stripMargin)
+
+    val plainClassFoo    = classCpg.method("plain_foo").head
+    val modifiedClassFoo = classCpg.method("modified_foo").head
+    modifiedClassFoo.astParentType shouldBe plainClassFoo.astParentType
+    modifiedClassFoo.astParentFullName shouldBe plainClassFoo.astParentFullName
+    plainClassFoo.astParentType shouldBe NodeTypes.TYPE_DECL
+    plainClassFoo.astParentFullName shouldBe s"Test0.rb:${Defines.Main}.Foo"
+
+    val programCpg = code("""
+        |def self.plain_foo
+        |end
+        |
+        |private_class_method def self.modified_foo
+        |end
+        |""".stripMargin)
+
+    val plainProgramFoo    = programCpg.method("plain_foo").head
+    val modifiedProgramFoo = programCpg.method("modified_foo").head
+    modifiedProgramFoo.astParentType shouldBe plainProgramFoo.astParentType
+    modifiedProgramFoo.astParentFullName shouldBe plainProgramFoo.astParentFullName
+    plainProgramFoo.astParentType shouldBe NodeTypes.METHOD
+    plainProgramFoo.astParentFullName shouldBe s"Test0.rb:${Defines.Main}"
   }
 
 }

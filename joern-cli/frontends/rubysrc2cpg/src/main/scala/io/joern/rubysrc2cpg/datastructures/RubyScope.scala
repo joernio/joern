@@ -331,6 +331,12 @@ class RubyScope(summary: RubyProgramSummary, projectRoot: Option[String])
     x.fullName
   }
 
+  def isSurroundedByTypeScope: Boolean = {
+    stack
+      .collectFirst { case ScopeElement(x: TypeLikeScope, _) => x }
+      .exists(typeScope => !typeScope.isInstanceOf[ProgramScope])
+  }
+
   def visibilityForMethod(methodName: String, isSingleton: Boolean = false): Option[String] = {
     val key = MethodVisibilityKey(methodName, isSingleton)
     stack.collectFirst {

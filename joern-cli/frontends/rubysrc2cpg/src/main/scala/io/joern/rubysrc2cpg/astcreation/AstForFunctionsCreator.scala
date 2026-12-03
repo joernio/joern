@@ -219,7 +219,7 @@ trait AstForFunctionsCreator(implicit withSchemaValidation: ValidationMode) { th
     node match {
       case method: MethodDeclaration          => astForMethodDeclaration(method)
       case method: SingletonMethodDeclaration =>
-        astForSingletonMethodDeclaration(method, useSingletonTypeAsAstParent = true)
+        astForSingletonMethodDeclaration(method, useSurroundingTypeAsAstParent = true)
       case method: SingletonObjectMethodDeclaration =>
         astForSingletonObjectMethodDeclaration(method)
         Nil
@@ -417,20 +417,15 @@ trait AstForFunctionsCreator(implicit withSchemaValidation: ValidationMode) { th
 
   protected def astForSingletonMethodDeclaration(
     node: SingletonMethodDeclaration,
-    useSingletonTypeAsAstParent: Boolean = false
+    useSurroundingTypeAsAstParent: Boolean = false
   ): Seq[Ast] = {
     node.target match {
       case targetNode: SingletonMethodIdentifier =>
         val fullName = computeFullName(node.methodName)
 
         val (astParentType, astParentFullName, thisParamCode, addEdge) = targetNode match {
-          case _: SelfIdentifier if useSingletonTypeAsAstParent =>
-            (
-              Option(NodeTypes.TYPE_DECL),
-              scope.surroundingTypeFullName.map(name => s"$name<class>"),
-              Defines.Self,
-              false
-            )
+          case _: SelfIdentifier if useSurroundingTypeAsAstParent && scope.isSurroundedByTypeScope =>
+            (Option(NodeTypes.TYPE_DECL), scope.surroundingTypeFullName, Defines.Self, false)
           case _: SelfIdentifier =>
             (scope.surroundingAstLabel, scope.surroundingScopeFullName, Defines.Self, false)
           case _: SimpleIdentifier =>
@@ -507,7 +502,11 @@ trait AstForFunctionsCreator(implicit withSchemaValidation: ValidationMode) { th
 
         // The member for these types refers to the singleton class
         val memberParentFullName =
-          astParentFullName.map(asSingletonTypeFullName).orElse(Option(XDefines.UnresolvedNamespace))
+          if (targetNode.isInstanceOf[SelfIdentifier] && scope.isSurroundedByTypeScope) {
+            scope.surroundingTypeFullName.map(asSingletonTypeFullName).orElse(Option(XDefines.UnresolvedNamespace))
+          } else {
+            astParentFullName.map(asSingletonTypeFullName).orElse(Option(XDefines.UnresolvedNamespace))
+          }
         val member = memberForMethod(method, Option(NodeTypes.TYPE_DECL), memberParentFullName)
         diffGraph.addNode(member)
 
