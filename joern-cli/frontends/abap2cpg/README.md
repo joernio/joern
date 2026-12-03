@@ -18,6 +18,15 @@ joern> cpg.call.name("AUTHORITY_CHECK").l  // Find authorization checks
 joern> cpg.call.name(".*EXEC.*").l         // Find potential command injection
 ```
 
+## Input Files
+
+Folders whose name starts with a dot (`.cache`, `.git`, ...) below the input directory are never scanned.
+The input directory itself may be hidden.
+
+`--exclude` and `--exclude-regex` skip further files and folders. The regex has to match the whole path relative to the
+input directory, with the path separator of the operating system, e.g., `--exclude-regex '(.*[/\\])?generated'`.
+`abapgen` applies the regex itself, so excluded folders are not even read. Files and folders given with
+`--exclude` are filtered out after parsing.
 
 ## Module Structure
 

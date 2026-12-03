@@ -13,6 +13,12 @@ import scala.util.control.NonFatal
 object FileUtil {
   def currentWorkingDirectory: Path = Paths.get("").toAbsolutePath.normalize()
 
+  /** Whether a directory with this name is hidden, i.e., its name starts with a dot, e.g., `.cache`, `.git` or `.venv`.
+    * Such directories hold caches, tool state and environments, never the sources of the project. They can be huge, so
+    * no frontend and no AST generator may scan them. `.` and `..` are not hidden directories.
+    */
+  def isHiddenDirectoryName(name: String): Boolean = name.startsWith(".") && name != "." && name != ".."
+
   def newTemporaryFile(prefix: String = "", suffix: String = "", parent: Option[Path] = None): Path = {
     parent match {
       case Some(dir) => Files.createTempFile(dir, prefix, suffix)
@@ -222,6 +228,37 @@ object FileUtil {
     def listFiles(): Iterator[Path] = Files.list(p).iterator().asScala
 
     def walk(): Iterator[Path] = Files.walk(p).iterator().asScala
+
+    /** Like [[walk]], but never descends into a hidden directory, i.e., one whose name starts with a dot (e.g.,
+      * `.cache`, `.git`, `.venv`), see [[isHiddenDirectoryName]]. `p` itself is always visited, whatever its name is.
+      *
+      * Unlike [[walk]], this continues if an entry cannot be read (e.g., because of missing permissions) instead of
+      * failing the whole traversal. The result is in traversal order, which is file system dependent.
+      */
+    def walkWithoutHiddenDirectories(): Iterator[Path] = {
+      val visited = Seq.newBuilder[Path]
+      Files.walkFileTree(
+        p,
+        new SimpleFileVisitor[Path] {
+          override def preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult = {
+            if (dir != p && isHiddenDirectoryName(dir.fileName)) {
+              FileVisitResult.SKIP_SUBTREE
+            } else {
+              visited += dir
+              FileVisitResult.CONTINUE
+            }
+          }
+
+          override def visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult = {
+            visited += file
+            FileVisitResult.CONTINUE
+          }
+
+          override def visitFileFailed(file: Path, exc: IOException): FileVisitResult = FileVisitResult.CONTINUE
+        }
+      )
+      visited.result().iterator
+    }
 
     def hasExtension: Boolean = (Files.isRegularFile(p) || Files.notExists(p)) && p.fileName.contains(".")
 

@@ -64,6 +64,56 @@ object AstGenRunnerTests {
 class AstGenRunnerTests extends AnyWordSpec with Matchers with LoneElement {
   import AstGenRunnerTests.*
 
+  "the exclude regex for hidden folders" should {
+
+    val hidden = AstGenRunner.HiddenFolderExcludeRegex.r
+
+    "match every path below a hidden folder, with either separator" in {
+      List(
+        ".cache/a.go",
+        ".cache/deep/a.go",
+        "src/.cache/a.go",
+        "src/.venv/lib/a.go",
+        "a/b/.git/c",
+        ".cache\\a.go",
+        "src\\.cache\\deep\\a.go",
+        "..cache/a.go"
+      ).foreach(path => withClue(path)(hidden.matches(path) shouldBe true))
+    }
+
+    "not match other paths, including hidden files" in {
+      List(
+        "a.go",
+        "src/a.go",
+        "src/b.c.go",
+        "src/cache./a.go",
+        "x.cache/a.go",
+        ".hidden-file",
+        "src/.hidden-file",
+        "./a.go",
+        "../a.go",
+        "src\\a.go"
+      ).foreach(path => withClue(path)(hidden.matches(path) shouldBe false))
+    }
+
+    "be the only exclude if the user excludes nothing" in {
+      AstGenRunner.excludeRegexWithHiddenFolders("") shouldBe AstGenRunner.HiddenFolderExcludeRegex
+    }
+
+    "be combined with the exclude regex of the user" in {
+      val combined = AstGenRunner.excludeRegexWithHiddenFolders("src/gen/.*").r
+      combined.matches("src/gen/a.go") shouldBe true
+      combined.matches("src/.cache/a.go") shouldBe true
+      combined.matches("src/a.go") shouldBe false
+    }
+
+    "keep the case insensitivity flag of the regex of the user local to it" in {
+      val combined = AstGenRunner.excludeRegexWithHiddenFolders("(?i)tests/.*").r
+      combined.matches("TESTS/a.go") shouldBe true
+      combined.matches("src/.cache/a.go") shouldBe true
+    }
+  }
+
   private def withRunner[T](
     jsonFiles: Seq[String],
     outcome: Try[Seq[String]],

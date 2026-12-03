@@ -166,7 +166,7 @@ object ProgramHandlingUtil {
     def shouldExtract(entry: Entry) =
       !entry.isZipSlip && entry.maybeRegularFile() &&
         ((isArchive(entry) && recurse) || isClass(entry) || isConfigFile(entry))
-    val subOfSrc = src.walk().filterNot(_ == src).filterNot(Files.isDirectory(_)).toList
+    val subOfSrc = src.walkWithoutHiddenDirectories().filterNot(_ == src).filterNot(Files.isDirectory(_)).toList
     unfoldArchives(
       src,
       {
@@ -175,7 +175,7 @@ object ProgramHandlingUtil {
         case file if isConfigFile(Entry(file)) =>
           Left(ConfigFile(file))
         case file if Files.isDirectory(file) =>
-          val files = file.walk().filterNot(_ == src).filterNot(Files.isDirectory(_)).toList
+          val files = file.walkWithoutHiddenDirectories().filterNot(_ == src).filterNot(Files.isDirectory(_)).toList
           Right(Map(false -> files))
         case file
             if isArchive(Entry(file)) && (file == src || (Files.isDirectory(src) && subOfSrc

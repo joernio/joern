@@ -7,7 +7,7 @@ import org.slf4j.LoggerFactory
 import java.io.FileNotFoundException
 import java.nio.file.{FileVisitOption, FileVisitResult, FileVisitor, Files, LinkOption, Path, Paths}
 import java.nio.file.attribute.BasicFileAttributes
-import scala.jdk.CollectionConverters.SetHasAsJava
+import scala.jdk.CollectionConverters.{IteratorHasAsScala, SetHasAsJava}
 import scala.util.matching.Regex
 import scala.util.Try
 
@@ -25,7 +25,8 @@ object SourceFiles {
     *
     * This visitor determines during traversal whether a given file should be excluded based on several criteria, such
     * as matching default ignore patterns, specific file name patterns, or explicit file paths to ignore. It does not
-    * descent into folders matching such ignore patterns.
+    * descent into folders matching such ignore patterns. Hidden folders, i.e., folders whose name starts with a dot
+    * (e.g., `.cache`), are never entered, whatever the ignore patterns are.
     *
     * This class is useful in scenarios where file traversal must be resilient to errors, such as accessing files with
     * restricted permissions or encountering corrupted file entries.
@@ -38,21 +39,29 @@ object SourceFiles {
     *   Optional regular expression to filter out specific files based on their names.
     * @param ignoredFilesPath
     *   Optional sequence of file paths to exclude from traversal explicitly.
+    * @param allowHiddenFolder
+    *   Decides for a hidden folder whether to enter it nevertheless, see [[determine]].
     */
   private final class FailsafeFileVisitor(
     inputPath: String,
     sourceFileExtensions: Set[String],
     ignoredDefaultRegex: Option[Seq[Regex]] = None,
     ignoredFilesRegex: Option[Regex] = None,
-    ignoredFilesPath: Option[Seq[String]] = None
+    ignoredFilesPath: Option[Seq[String]] = None,
+    allowHiddenFolder: Path => Boolean = _ => false
   ) extends FileVisitor[Path] {
 
     private val seenFiles = scala.collection.mutable.ArrayBuffer.empty[Path]
 
     def files(): Array[Path] = seenFiles.map(_.toAbsolutePath.normalize()).toArray
 
+    private val rootPath = Paths.get(inputPath)
+
     override def preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult = {
-      if (filterFile(dir.toString, inputPath, ignoredDefaultRegex, ignoredFilesRegex, ignoredFilesPath)) {
+      if (dir != rootPath && isHiddenDirectory(dir) && !allowHiddenFolder(dir)) {
+        logger.debug(s"'${toRelativePath(dir.toString, inputPath)}' ignored (hidden folder)")
+        FileVisitResult.SKIP_SUBTREE
+      } else if (isAccepted(dir.toString, inputPath, ignoredDefaultRegex, ignoredFilesRegex, ignoredFilesPath)) {
         FileVisitResult.CONTINUE
       } else {
         FileVisitResult.SKIP_SUBTREE
@@ -62,7 +71,7 @@ object SourceFiles {
     override def visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult = {
       if (
         hasSourceFileExtension(file, sourceFileExtensions) &&
-        filterFile(file.toString, inputPath, ignoredDefaultRegex, ignoredFilesRegex, ignoredFilesPath)
+        isAccepted(file.toString, inputPath, ignoredDefaultRegex, ignoredFilesRegex, ignoredFilesPath)
       ) { seenFiles.addOne(file) }
       FileVisitResult.CONTINUE
     }
@@ -139,10 +148,51 @@ object SourceFiles {
     }.getOrElse(false)
   }
 
+  private def isHiddenDirectory(dir: Path): Boolean =
+    Option(dir.getFileName).exists(name => isHiddenDirectoryName(name.toString))
+
+  /** Whether `file` is located below a hidden folder, i.e., a folder whose name starts with a dot (e.g., `.cache`),
+    * between `inputPath` and `file`. The folders of `inputPath` itself and of paths outside of it are not considered:
+    * pointing the input to a hidden folder explicitly is the way to scan it.
+    *
+    * @param allowHiddenFolder
+    *   Decides for a hidden folder (as a path below `inputPath`) whether it does not count, see [[determine]].
+    */
+  def isInHiddenFolder(file: String, inputPath: String, allowHiddenFolder: Path => Boolean = _ => false): Boolean = {
+    val relativeOrOutside = Paths.get(toRelativePath(file, inputPath))
+    if (relativeOrOutside.isAbsolute) {
+      false
+    } else {
+      val root    = Paths.get(inputPath)
+      val folders = Option(relativeOrOutside.getParent).map(_.iterator().asScala.toList).getOrElse(Nil)
+      folders.indices.exists { i =>
+        isHiddenDirectoryName(folders(i).toString) && !allowHiddenFolder(
+          folders.take(i + 1).foldLeft(root)(_.resolve(_))
+        )
+      }
+    }
+  }
+
+  /** Applies the ignore rules that can be configured. Hidden folders are not covered, see [[filterFile]]. */
+  private def isAccepted(
+    file: String,
+    inputPath: String,
+    ignoredDefaultRegex: Option[Seq[Regex]],
+    ignoredFilesRegex: Option[Regex],
+    ignoredFilesPath: Option[Seq[String]]
+  ): Boolean =
+    !isTooLarge(file)
+      && !ignoredDefaultRegex.exists(isIgnoredByDefaultRegex(file, inputPath, _))
+      && !ignoredFilesRegex.exists(isIgnoredByRegex(file, inputPath, _))
+      && !ignoredFilesPath.exists(isIgnoredByFileList(file, _))
+
   /** Filters a file based on the provided ignore rules.
     *
     * This method determines whether a given file should be excluded from processing based on several criteria, such as
     * matching default ignore patterns, specific file name patterns, or explicit file paths to ignore.
+    *
+    * A file below a hidden folder, i.e., a folder whose name starts with a dot (e.g., `.cache`), is always excluded.
+    * This does not depend on the ignore rules, so it also holds if the default ones are disabled.
     *
     * @param file
     *   The file name or path to evaluate.
@@ -154,6 +204,8 @@ object SourceFiles {
     *   Optional regular expression defining specific file name patterns to ignore.
     * @param ignoredFilesPath
     *   Optional sequence of file paths to explicitly exclude.
+    * @param allowHiddenFolder
+    *   Decides for a hidden folder whether to treat it like any other folder, see [[determine]].
     * @return
     *   `true` if the file is accepted, i.e., does not match any of the ignore criteria, `false` otherwise.
     */
@@ -162,12 +214,16 @@ object SourceFiles {
     inputPath: String,
     ignoredDefaultRegex: Option[Seq[Regex]] = None,
     ignoredFilesRegex: Option[Regex] = None,
-    ignoredFilesPath: Option[Seq[String]] = None
-  ): Boolean =
-    !isTooLarge(file)
-      && !ignoredDefaultRegex.exists(isIgnoredByDefaultRegex(file, inputPath, _))
-      && !ignoredFilesRegex.exists(isIgnoredByRegex(file, inputPath, _))
-      && !ignoredFilesPath.exists(isIgnoredByFileList(file, _))
+    ignoredFilesPath: Option[Seq[String]] = None,
+    allowHiddenFolder: Path => Boolean = _ => false
+  ): Boolean = {
+    if (isInHiddenFolder(file, inputPath, allowHiddenFolder)) {
+      logger.debug(s"'${toRelativePath(file, inputPath)}' ignored (hidden folder)")
+      false
+    } else {
+      isAccepted(file, inputPath, ignoredDefaultRegex, ignoredFilesRegex, ignoredFilesPath)
+    }
+  }
 
   /** Filters a list of files based on the provided ignore rules.
     *
@@ -192,8 +248,10 @@ object SourceFiles {
     inputPath: String,
     ignoredDefaultRegex: Option[Seq[Regex]] = None,
     ignoredFilesRegex: Option[Regex] = None,
-    ignoredFilesPath: Option[Seq[String]] = None
-  ): List[String] = files.filter(filterFile(_, inputPath, ignoredDefaultRegex, ignoredFilesRegex, ignoredFilesPath))
+    ignoredFilesPath: Option[Seq[String]] = None,
+    allowHiddenFolder: Path => Boolean = _ => false
+  ): List[String] =
+    files.filter(filterFile(_, inputPath, ignoredDefaultRegex, ignoredFilesRegex, ignoredFilesPath, allowHiddenFolder))
 
   private def hasSourceFileExtension(file: Path, sourceFileExtensions: Set[String]): Boolean =
     sourceFileExtensions.exists(ext => file.toString.endsWith(ext))
@@ -210,6 +268,11 @@ object SourceFiles {
     *   An optional regular expression for additional files to ignore.
     * @param ignoredFilesPath
     *   An optional sequence of specific file paths to ignore.
+    * @param allowHiddenFolder
+    *   Hidden folders are never entered by default. A frontend that knows a hidden folder to hold sources of the
+    *   project (e.g., a Python virtual environment the user asked to scan) can return true for it here. It is called
+    *   with the path of the hidden folder, which starts with `inputPath`. Only use this for a narrow, deliberate
+    *   exception, never to allow all hidden folders.
     * @param visitOptions
     *   Implicit parameter defining the options for visiting the file tree. Defaults to `VisitOptions.follow`, which
     *   follows symbolic links.
@@ -221,7 +284,8 @@ object SourceFiles {
     *   - Are not ignored based on `ignoredDefaultRegex`, `ignoredFilesRegex`, or `ignoredFilesPath`.
     *
     * It uses a custom `FailsafeFileVisitor` to handle the filtering logic and `Files.walkFileTree` to perform the
-    * traversal.
+    * traversal. Hidden folders, i.e., folders whose name starts with a dot (e.g., `.cache`), below `inputPath` are
+    * never entered, whatever the ignore parameters are.
     *
     * Example usage:
     * {{{
@@ -244,7 +308,8 @@ object SourceFiles {
     sourceFileExtensions: Set[String],
     ignoredDefaultRegex: Option[Seq[Regex]] = None,
     ignoredFilesRegex: Option[Regex] = None,
-    ignoredFilesPath: Option[Seq[String]] = None
+    ignoredFilesPath: Option[Seq[String]] = None,
+    allowHiddenFolder: Path => Boolean = _ => false
   )(implicit visitOptions: Seq[FileVisitOption] = Seq(FileVisitOption.FOLLOW_LINKS)): List[String] = {
     val dir = Paths.get(inputPath)
     assertExists(dir)
@@ -253,7 +318,8 @@ object SourceFiles {
       sourceFileExtensions,
       ignoredDefaultRegex,
       ignoredFilesRegex,
-      ignoredFilesPath
+      ignoredFilesPath,
+      allowHiddenFolder
     )
     Files.walkFileTree(dir, visitOptions.toSet.asJava, Int.MaxValue, visitor)
     val matchingFiles = visitor.files().map(_.toString)

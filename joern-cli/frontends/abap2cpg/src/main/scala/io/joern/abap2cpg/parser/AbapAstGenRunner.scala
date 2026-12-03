@@ -23,6 +23,7 @@ class AbapAstGenRunner(config: Config, problemSink: ProblemSink = ProblemSink.Lo
   // abapgen binaries use the standard naming from AstGenRunner base class:
   // abapgen-linux, abapgen-linux-arm, abapgen-macos, abapgen-macos-arm, abapgen-win.exe, abapgen-win-arm.exe
 
+  // abapgen never scans hidden folders (e.g., `.cache`) and applies `--exclude-regex`
   // abapgen has no --version flag, so always use the bundled binary
   override def hasCompatibleAstGenVersion(compatibleVersion: String, path: Option[String]): Boolean = false
 
@@ -39,6 +40,7 @@ class AbapAstGenRunner(config: Config, problemSink: ProblemSink = ProblemSink.Lo
   }
 
   override protected def runAstGenNative(in: String, out: Path, exclude: String, include: String): Try[Seq[String]] = {
-    ExternalCommand.run(Seq(astGenCommand, in, out.toString)).toTry
+    val excludeCommand = if (exclude.isEmpty) Seq.empty else Seq("--exclude-regex", exclude)
+    ExternalCommand.run((astGenCommand +: excludeCommand) ++ Seq(in, out.toString)).toTry
   }
 }

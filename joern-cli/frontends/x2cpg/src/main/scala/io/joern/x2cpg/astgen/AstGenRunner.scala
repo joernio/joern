@@ -28,6 +28,29 @@ object AstGenRunner {
     */
   final class AstGenFailedException(message: String, cause: Throwable) extends RuntimeException(message, cause)
 
+  /** Matches every path below a hidden folder, i.e., a folder whose name starts with a dot (e.g., `.cache`), and
+    * nothing else. It has to match the whole path relative to the input directory, with either `/` or `\` as the
+    * separator. The syntax is the common subset of Java, Go (RE2), .NET and Ruby.
+    */
+  val HiddenFolderExcludeRegex: String = """^(?:.*[/\\])?(?:\.[^/\\.][^/\\]*|\.\.[^/\\]+)[/\\].*$"""
+
+  /** The exclude regex to hand to an AST generator: it never scans hidden folders, i.e., folders whose name starts with
+    * a dot (e.g., `.cache`), in addition to what the user excluded. An AST generator that has an option for an exclude
+    * regex must be called with this, no matter if the user excludes anything.
+    *
+    * @param userExcludeRegex
+    *   the regex that matches the files to exclude, or empty for none.
+    */
+  def excludeRegexWithHiddenFolders(userExcludeRegex: String): String = {
+    if (userExcludeRegex.isEmpty) HiddenFolderExcludeRegex
+    else s"(?:$userExcludeRegex)|(?:$HiddenFolderExcludeRegex)"
+  }
+
+  /** Syntax of Java regexes that RE2, the regex engine of goastgen and, more or less, of Rust's `regex` crates,
+    * rejects: look-around, atomic groups, backreferences and possessive quantifiers.
+    */
+  val Re2IncompatibleSyntax: Regex = """\(\?(?:[=!>]|<[=!])|\\[1-9]|[*+?}]\+""".r.unanchored
+
   trait AstGenRunnerResult {
     def parsedFiles: List[String]
     def skippedFiles: List[String]

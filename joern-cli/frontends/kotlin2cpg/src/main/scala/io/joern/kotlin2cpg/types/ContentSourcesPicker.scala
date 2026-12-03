@@ -26,7 +26,7 @@ object ContentSourcesPicker {
     }
 
     // Single traversal of the entire tree
-    val allPaths     = dir.walk().filterNot(_ == dir).toSeq
+    val allPaths     = dir.walkWithoutHiddenDirectories().filterNot(_ == dir).toSeq
     val allDirs      = allPaths.filter(Files.isDirectory(_))
     val dirsByParent = allDirs.groupBy(_.getParent)
 
