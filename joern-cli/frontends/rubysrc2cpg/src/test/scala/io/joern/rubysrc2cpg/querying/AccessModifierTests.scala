@@ -3,7 +3,7 @@ package io.joern.rubysrc2cpg.querying
 import io.joern.rubysrc2cpg.passes.Defines
 import io.joern.rubysrc2cpg.passes.Defines.RubyOperators
 import io.joern.rubysrc2cpg.testfixtures.RubyCode2CpgFixture
-import io.shiftleft.codepropertygraph.generated.{ModifierTypes, Operators}
+import io.shiftleft.codepropertygraph.generated.{ModifierTypes, NodeTypes, Operators}
 import io.shiftleft.codepropertygraph.generated.nodes.{Call, Literal}
 import io.shiftleft.semanticcpg.language.*
 
@@ -576,8 +576,15 @@ class AccessModifierTests extends RubyCode2CpgFixture {
         |end
         |""".stripMargin)
 
-    cpg.method("class_method").head.isPrivate.size shouldBe 1
-    cpg.method("class_method").body.ast.isCall.name("puts").size shouldBe 1
+    val method = cpg.method("class_method").head
+    method.isPrivate.size shouldBe 1
+    method.astParentType shouldBe NodeTypes.TYPE_DECL
+    method.astParentFullName shouldBe s"Test0.rb:${Defines.Main}.Foo<class>"
+    method.body.ast.isCall.name("puts").size shouldBe 1
+
+    val member = cpg.member("class_method").head
+    member.astParentType shouldBe NodeTypes.TYPE_DECL
+    member.astParentFullName shouldBe s"Test0.rb:${Defines.Main}.Foo<class>"
   }
 
   "an inline method definition passed to module_function should lower its body" in {
@@ -590,6 +597,62 @@ class AccessModifierTests extends RubyCode2CpgFixture {
         |""".stripMargin)
 
     cpg.method("module_method").body.ast.isCall.name("puts").size shouldBe 1
+    cpg.call.nameExact("module_function").head.argument.isLiteral.codeExact(":module_method").size shouldBe 1
+  }
+
+  "an inline method definition assigned in expression position should lower its body" in {
+    val cpg = code("""
+        |class Foo
+        |  def test
+        |    x = private def foo(value)
+        |      puts(value)
+        |    end
+        |  end
+        |end
+        |""".stripMargin)
+
+    cpg.method("foo").body.ast.isCall.name("puts").size shouldBe 1
+    cpg.call.nameExact(RubyOperators.privateModifier).argument.isLiteral.codeExact(":foo").size shouldBe 1
+  }
+
+  "an inline method definition at program scope should lower its body and method ref" in {
+    val cpg = code("""
+        |private def foo(value)
+        |  puts(value)
+        |end
+        |""".stripMargin)
+
+    cpg.method("foo").body.ast.isCall.name("puts").size shouldBe 1
+    cpg.call.nameExact(RubyOperators.privateModifier).argument.isLiteral.codeExact(":foo").size shouldBe 1
+    cpg.methodRef.methodFullName(s"Test0.rb:${Defines.Main}.foo").codeExact("def foo (...)").size shouldBe 1
+  }
+
+  "an inline singleton method definition on an object should lower its body" in {
+    val cpg = code("""
+        |class Foo
+        |  obj = Object.new
+        |  private def (obj).foo(value)
+        |    puts(value)
+        |  end
+        |end
+        |""".stripMargin)
+
+    cpg.method("foo").body.ast.isCall.name("puts").size shouldBe 1
+  }
+
+  "private_class_method on a singleton method should not affect an instance method with the same name" in {
+    val cpg = code("""
+        |class Foo
+        |  private_class_method def self.foo
+        |  end
+        |
+        |  def foo
+        |  end
+        |end
+        |""".stripMargin)
+
+    cpg.method.nameExact("foo").isPrivate.size shouldBe 1
+    cpg.method.nameExact("foo").isPublic.size shouldBe 1
   }
 
 }

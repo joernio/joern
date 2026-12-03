@@ -217,10 +217,12 @@ trait AstForFunctionsCreator(implicit withSchemaValidation: ValidationMode) { th
 
   protected def astsForProcedureDeclaration(node: ProcedureDeclaration): Seq[Ast] = {
     node match {
-      case method: MethodDeclaration                => astForMethodDeclaration(method)
-      case method: SingletonMethodDeclaration       => astForSingletonMethodDeclaration(method)
+      case method: MethodDeclaration          => astForMethodDeclaration(method)
+      case method: SingletonMethodDeclaration =>
+        astForSingletonMethodDeclaration(method, useSingletonTypeAsAstParent = true)
       case method: SingletonObjectMethodDeclaration =>
-        astForMethodDeclaration(method, isSingletonObjectMethod = true)
+        astForSingletonObjectMethodDeclaration(method)
+        Nil
     }
   }
 
@@ -413,12 +415,22 @@ trait AstForFunctionsCreator(implicit withSchemaValidation: ValidationMode) { th
       .getOrElse(Ast())
   }
 
-  protected def astForSingletonMethodDeclaration(node: SingletonMethodDeclaration): Seq[Ast] = {
+  protected def astForSingletonMethodDeclaration(
+    node: SingletonMethodDeclaration,
+    useSingletonTypeAsAstParent: Boolean = false
+  ): Seq[Ast] = {
     node.target match {
       case targetNode: SingletonMethodIdentifier =>
         val fullName = computeFullName(node.methodName)
 
         val (astParentType, astParentFullName, thisParamCode, addEdge) = targetNode match {
+          case _: SelfIdentifier if useSingletonTypeAsAstParent =>
+            (
+              Option(NodeTypes.TYPE_DECL),
+              scope.surroundingTypeFullName.map(name => s"$name<class>"),
+              Defines.Self,
+              false
+            )
           case _: SelfIdentifier =>
             (scope.surroundingAstLabel, scope.surroundingScopeFullName, Defines.Self, false)
           case _: SimpleIdentifier =>
@@ -450,8 +462,12 @@ trait AstForFunctionsCreator(implicit withSchemaValidation: ValidationMode) { th
 
         createMethodTypeBindings(method, methodTypeDecl_)
 
+        def asSingletonTypeFullName(fullName: String): String = {
+          if (fullName.endsWith("<class>")) fullName else s"$fullName<class>"
+        }
+
         val thisNodeTypeFullName = astParentFullName match {
-          case Some(fn) => s"$fn<class>"
+          case Some(fn) => asSingletonTypeFullName(fn)
           case None     => Defines.Any
         }
 
@@ -491,7 +507,7 @@ trait AstForFunctionsCreator(implicit withSchemaValidation: ValidationMode) { th
 
         // The member for these types refers to the singleton class
         val memberParentFullName =
-          astParentFullName.map(name => s"$name<class>").orElse(Option(XDefines.UnresolvedNamespace))
+          astParentFullName.map(asSingletonTypeFullName).orElse(Option(XDefines.UnresolvedNamespace))
         val member = memberForMethod(method, Option(NodeTypes.TYPE_DECL), memberParentFullName)
         diffGraph.addNode(member)
 
@@ -503,7 +519,7 @@ trait AstForFunctionsCreator(implicit withSchemaValidation: ValidationMode) { th
             methodReturnNode(node, Defines.Any),
             modifierNode(node, ModifierTypes.VIRTUAL) :: modifierNode(node, ModifierTypes.STATIC) :: modifierNode(
               node,
-              scope.visibilityForMethod(node.methodName).getOrElse(currentAccessModifier)
+              scope.visibilityForMethod(node.methodName, isSingleton = true).getOrElse(currentAccessModifier)
             ) :: Nil
           )
 

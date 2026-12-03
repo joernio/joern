@@ -1043,7 +1043,7 @@ trait AstForExpressionsCreator(implicit withSchemaValidation: ValidationMode) {
     astForDoBlock(node.block).typeRef
   }
 
-  private def astForSingletonObjectMethodDeclaration(node: SingletonObjectMethodDeclaration): Ast = {
+  protected def astForSingletonObjectMethodDeclaration(node: SingletonObjectMethodDeclaration): Ast = {
     val methodAstsWithRefs = astForMethodDeclaration(node, isSingletonObjectMethod = true)
 
     // Set span contents

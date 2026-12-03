@@ -331,9 +331,12 @@ class RubyScope(summary: RubyProgramSummary, projectRoot: Option[String])
     x.fullName
   }
 
-  def visibilityForMethod(methodName: String): Option[String] = stack.collectFirst {
-    case ScopeElement(x: TypeScope, _) if x.visibilityMap.contains(methodName)   => x.visibilityMap(methodName)
-    case ScopeElement(x: ModuleScope, _) if x.visibilityMap.contains(methodName) => x.visibilityMap(methodName)
+  def visibilityForMethod(methodName: String, isSingleton: Boolean = false): Option[String] = {
+    val key = MethodVisibilityKey(methodName, isSingleton)
+    stack.collectFirst {
+      case ScopeElement(x: TypeScope, _) if x.visibilityMap.contains(key)   => x.visibilityMap(key)
+      case ScopeElement(x: ModuleScope, _) if x.visibilityMap.contains(key) => x.visibilityMap(key)
+    }
   }
 
   /** Searches the surrounding classes for a class that matches the given value. Returns it if found.
