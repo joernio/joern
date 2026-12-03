@@ -424,7 +424,7 @@ trait AstForFunctionsCreator(implicit withSchemaValidation: ValidationMode) { th
         val fullName = computeFullName(node.methodName)
 
         val (astParentType, astParentFullName, thisParamCode, addEdge) = targetNode match {
-          case _: SelfIdentifier if useSurroundingTypeAsAstParent && scope.isSurroundedByTypeScope =>
+          case _: SelfIdentifier if useSurroundingTypeAsAstParent && scope.isSurroundedByTypeDeclBody =>
             (Option(NodeTypes.TYPE_DECL), scope.surroundingTypeFullName, Defines.Self, false)
           case _: SelfIdentifier =>
             (scope.surroundingAstLabel, scope.surroundingScopeFullName, Defines.Self, false)

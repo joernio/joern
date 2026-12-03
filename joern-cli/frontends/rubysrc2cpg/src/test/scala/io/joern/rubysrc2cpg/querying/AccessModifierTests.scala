@@ -695,6 +695,25 @@ class AccessModifierTests extends RubyCode2CpgFixture {
     modifiedProgramFoo.astParentFullName shouldBe plainProgramFoo.astParentFullName
     plainProgramFoo.astParentType shouldBe NodeTypes.METHOD
     plainProgramFoo.astParentFullName shouldBe s"Test0.rb:${Defines.Main}"
+
+    val nestedCpg = code("""
+        |class Foo
+        |  def meth
+        |    def self.plain_foo
+        |    end
+        |
+        |    private_class_method def self.modified_foo
+        |    end
+        |  end
+        |end
+        |""".stripMargin)
+
+    val plainNestedFoo    = nestedCpg.method("plain_foo").head
+    val modifiedNestedFoo = nestedCpg.method("modified_foo").head
+    modifiedNestedFoo.astParentType shouldBe plainNestedFoo.astParentType
+    modifiedNestedFoo.astParentFullName shouldBe plainNestedFoo.astParentFullName
+    plainNestedFoo.astParentType shouldBe NodeTypes.METHOD
+    plainNestedFoo.astParentFullName shouldBe s"Test0.rb:${Defines.Main}.Foo.meth"
   }
 
 }
