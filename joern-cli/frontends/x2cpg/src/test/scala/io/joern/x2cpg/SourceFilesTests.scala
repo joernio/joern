@@ -35,6 +35,81 @@ class SourceFilesTests extends AnyWordSpec with Matchers with Inside {
   private val cSourceFileExtensions: Set[String] = Set(".c", ".h")
   private val resourcesRoot: String = ProjectRoot.relativise("joern-cli/frontends/x2cpg/src/main/resources")
 
+  "hidden folders" should {
+
+    def withProject(files: String*)(test: java.nio.file.Path => Unit): Unit = {
+      FileUtil.usingTemporaryDirectory("sourceFilesHidden") { dir =>
+        files.foreach { file =>
+          val path = dir.resolve(file)
+          Files.createDirectories(path.getParent)
+          Files.writeString(path, "int x;")
+        }
+        test(dir)
+      }
+    }
+
+    def relative(dir: java.nio.file.Path, files: List[String]): List[String] =
+      files.map(file => dir.toAbsolutePath.normalize().relativize(Paths.get(file)).toString.replace('\\', '/')).sorted
+
+    val project =
+      Seq("a.c", "src/b.c", ".cache/c.c", ".cache/deep/d.c", "src/.venv/e.c", "src/.cache/deep/f.c", ".hidden.c")
+
+    "never be scanned" in {
+      withProject(project*) { dir =>
+        relative(dir, SourceFiles.determine(dir.toString, cSourceFileExtensions)) shouldBe
+          List(".hidden.c", "a.c", "src/b.c")
+      }
+    }
+
+    "never be scanned, even if no default ignore rule is given or the ignore rules match nothing" in {
+      withProject(project*) { dir =>
+        val files = SourceFiles.determine(
+          dir.toString,
+          cSourceFileExtensions,
+          ignoredDefaultRegex = Some(Seq.empty),
+          ignoredFilesRegex = Some("nothing".r),
+          ignoredFilesPath = Some(Seq.empty)
+        )
+        relative(dir, files) shouldBe List(".hidden.c", "a.c", "src/b.c")
+      }
+    }
+
+    "be scanned if the input itself is hidden or below a hidden folder" in {
+      withProject(".proj/a.c", ".proj/.cache/b.c", ".proj/src/c.c") { dir =>
+        val input = dir.resolve(".proj")
+        relative(input, SourceFiles.determine(input.toString, cSourceFileExtensions)) shouldBe List("a.c", "src/c.c")
+      }
+    }
+
+    "be rejected by filterFile and filterFiles, even without any ignore rules" in {
+      withProject(project*) { dir =>
+        val all      = project.map(dir.resolve(_).toString).toList
+        val accepted = SourceFiles.filterFiles(all, dir.toString)
+        relative(dir, accepted) shouldBe List(".hidden.c", "a.c", "src/b.c")
+        SourceFiles.filterFile(dir.resolve(".cache/c.c").toString, dir.toString) shouldBe false
+        SourceFiles.filterFile(dir.resolve("a.c").toString, dir.toString) shouldBe true
+      }
+    }
+
+    "be scanned only if a frontend allows the specific hidden folder" in {
+      withProject(project*) { dir =>
+        val allow = (hiddenFolder: java.nio.file.Path) => hiddenFolder == dir.resolve("src/.venv")
+        val files = SourceFiles.determine(dir.toString, cSourceFileExtensions, allowHiddenFolder = allow)
+        relative(dir, files) shouldBe List(".hidden.c", "a.c", "src/.venv/e.c", "src/b.c")
+        val all = project.map(dir.resolve(_).toString).toList
+        relative(dir, SourceFiles.filterFiles(all, dir.toString, allowHiddenFolder = allow)) shouldBe
+          List(".hidden.c", "a.c", "src/.venv/e.c", "src/b.c")
+      }
+    }
+
+    "not matter for files outside of the input" in {
+      withProject("a.c", ".cache/b.c") { dir =>
+        val other = dir.resolve(".cache/b.c")
+        SourceFiles.filterFile(other.toString, dir.resolve("a.c").toString) shouldBe true
+      }
+    }
+  }
+
   "determine source files" when {
 
     "using regular input file" in {

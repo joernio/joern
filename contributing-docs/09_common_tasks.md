@@ -46,6 +46,29 @@ report as JSON with `--report-json` (next to the CPG) or `--report-json-file <fi
   report if you did not register them.
 - Test it with a frontend whose input triggers the problem and assert on `report.allProblems`.
 
+Find the source files in a frontend
+-----------------------------------
+
+Folders whose name starts with a dot (`.cache`, `.git`, `.venv`, ...) usually hold caches and tool state, and can be huge.
+A scan must not read them, or it may run out of memory. This holds for every frontend and every AST generator,
+whatever the user excludes and also with `--no-default-exclude`. A hidden input directory itself is scanned, because the user asked for it.
+
+- List source files with `SourceFiles.determine`. It never enters a hidden folder. Do not walk the input with
+  `Files.walk` or `FileUtil.PathExt.walk`, which descend into everything. If you have to walk a directory yourself, use
+  `walkWithoutHiddenDirectories`. Use `SourceFiles.filterFile(s)` for a list of files you got from elsewhere.
+- If a hidden folder holds sources of the project on purpose, pass `allowHiddenFolder` to `SourceFiles.determine` for
+  exactly that folder, see `Py2CpgOnFileSystem` for virtual environments. Never allow hidden folders in general.
+- Hand an exclude regex to an AST generator as `AstGenRunner.excludeRegexWithHiddenFolders(userRegex)`, also if the
+  user excluded nothing. The generator must skip hidden folders itself, or the files in them still get parsed, only to
+  be dropped later. Check this for a new generator and test it by looking at the files it wrote, as in
+  `csharpsrc2cpg/.../io/HiddenFolderTests.scala`.
+- The regex engine of a generator is not Java's: goastgen (RE2) and rust_ast_gen (`regex-lite`) reject look-around and
+  backreferences, and a regex they cannot compile makes them fail or ignore the regex altogether. Do not pass such a
+  regex of the user on, see `AstGenRunner.Re2IncompatibleSyntax` and `RustAstGenRunner.excludeRegexFor`. Joern applies it
+  to the generated files anyway. The hidden folders must still be excluded in this case.
+- Add a `HiddenFolderTests` to the frontend, with a hidden folder next to a normal one, also with the default excludes
+  disabled and with a regex of the user.
+
 Add a CPG pass
 --------------
 

@@ -49,4 +49,46 @@ class FileUtilTests extends AnyWordSpec with Matchers {
       }
     }
   }
+
+  "FileUtil.isHiddenDirectoryName" should {
+
+    "accept names that start with a dot" in {
+      List(".cache", ".git", ".venv", "..cache", ".a").foreach(name =>
+        FileUtil.isHiddenDirectoryName(name) shouldBe true
+      )
+    }
+
+    "not accept other names, `.` and `..`" in {
+      List("cache", "src", "a.b", "", ".", "..").foreach(name => FileUtil.isHiddenDirectoryName(name) shouldBe false)
+    }
+  }
+
+  "FileUtil.walkWithoutHiddenDirectories" should {
+
+    "not descend into hidden directories at any depth" in {
+      FileUtil.usingTemporaryDirectory("walk-hidden") { workDir =>
+        Seq("a.txt", "src/b.txt", "src/pkg/c.txt", ".cache/d.txt", ".cache/deep/e.txt", "src/.venv/f.txt").foreach {
+          file =>
+            val path = workDir.resolve(file)
+            Files.createDirectories(path.getParent)
+            Files.writeString(path, "x")
+        }
+
+        val walked = workDir.walkWithoutHiddenDirectories().filter(Files.isRegularFile(_)).map(workDir.relativize(_))
+        walked.map(_.toString.replace('\\', '/')).toList.sorted shouldBe List("a.txt", "src/b.txt", "src/pkg/c.txt")
+        workDir.walkWithoutHiddenDirectories().map(_.getFileName.toString).exists(_.startsWith(".")) shouldBe false
+      }
+    }
+
+    "visit hidden files and the start directory, even if it is hidden" in {
+      FileUtil.usingTemporaryDirectory("walk-hidden") { workDir =>
+        val start = Files.createDirectories(workDir.resolve(".start").resolve("sub"))
+        Files.writeString(start.resolve(".hidden-file"), "x")
+
+        val walked = start.getParent.walkWithoutHiddenDirectories().toList
+        walked should contain(start.getParent)
+        walked should contain(start.resolve(".hidden-file"))
+      }
+    }
+  }
 }

@@ -80,7 +80,8 @@ class Py2CpgOnFileSystem extends X2CpgFrontend {
           config.inputPath,
           Set(".py"),
           ignoredFilesRegex = Option(config.ignoredFilesRegex),
-          ignoredFilesPath = Option(config.ignoredFiles)
+          ignoredFilesPath = Option(config.ignoredFiles),
+          allowHiddenFolder = isScannableVenv(config, _, absoluteIgnorePaths)
         )
         .map(x => Path.of(x))
         .filterNot { file =>
@@ -98,6 +99,20 @@ class Py2CpgOnFileSystem extends X2CpgFrontend {
       val py2Cpg = new Py2Cpg(inputProviders, cpg, config, report)
       py2Cpg.buildCpg()
     }
+  }
+
+  /** Hidden folders are never scanned, with one exception: a virtual environment (it has a `pyvenv.cfg`, e.g., `.venv`)
+    * if the user did not ask to ignore it. Whether its files are used is decided by [[isAutoDetectedVenv]] and the
+    * ignored paths afterwards.
+    */
+  private def isScannableVenv(
+    config: Py2CpgOnFileSystemConfig,
+    hiddenFolder: Path,
+    absoluteIgnorePaths: Seq[Path]
+  ): Boolean = {
+    val mayScanVenvs = !config.ignoreVenvDir || config.venvDirs.nonEmpty || config.venvDir.isDefined
+    mayScanVenvs && !isInIgnoredAbsolutePaths(hiddenFolder, absoluteIgnorePaths) &&
+    Files.isRegularFile(hiddenFolder.resolve("pyvenv.cfg"))
   }
 
   private def isInIgnoredAbsolutePaths(file: Path, absoluteIgnorePaths: Seq[Path]): Boolean = {

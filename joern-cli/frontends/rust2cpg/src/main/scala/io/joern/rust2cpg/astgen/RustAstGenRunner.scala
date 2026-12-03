@@ -14,6 +14,25 @@ object RustAstGenRunner {
   private val logger = LoggerFactory.getLogger(getClass)
 
   private object astGenMetaData extends AstGenProgramMetaData(name = "rust_ast_gen", configPrefix = "rust2cpg")
+
+  /** Syntax of Java regexes that rust_ast_gen rejects: what RE2 does not support, and Unicode property classes. */
+  private val UnsupportedRegexSyntax = s"${AstGenRunner.Re2IncompatibleSyntax}|\\\\[pP]".r.unanchored
+
+  /** The exclude regex for rust_ast_gen, empty for none.
+    *
+    * rust_ast_gen fails on a regex it cannot compile, which must not abort the run for a regex that is valid for Joern.
+    * Such a regex is not passed on. That is not a loss: Joern applies it to the generated files anyway.
+    */
+  private[astgen] def excludeRegexFor(userExcludeRegex: String): String = {
+    if (UnsupportedRegexSyntax.findFirstIn(userExcludeRegex).isDefined) {
+      logger.warn(
+        s"The exclude regex '$userExcludeRegex' is not supported by rust_ast_gen, it is applied to its output instead"
+      )
+      ""
+    } else {
+      userExcludeRegex
+    }
+  }
 }
 
 class RustAstGenRunner(config: Config, problemSink: ProblemSink = ProblemSink.LogOnly)
@@ -32,7 +51,9 @@ class RustAstGenRunner(config: Config, problemSink: ProblemSink = ProblemSink.Lo
     val sysRootArgs    = if (config.noSysRoot) Seq("--no-sysroot") else Seq.empty[String]
     val resolveCfgArgs = if (config.noResolveCfg) Seq.empty[String] else Seq("--resolve-cfg")
     val procMacroArgs  = if (config.expandProcMacros) Seq("--expand-proc-macros") else Seq.empty[String]
-    val args           = baseArgs ++ sysRootArgs ++ resolveCfgArgs ++ procMacroArgs
+    val excludeRegex   = RustAstGenRunner.excludeRegexFor(exclude)
+    val excludeArgs    = if (excludeRegex.isEmpty) Seq.empty[String] else Seq("--exclude-regex", excludeRegex)
+    val args           = baseArgs ++ sysRootArgs ++ resolveCfgArgs ++ procMacroArgs ++ excludeArgs
 
     // See https://github.com/rust-lang/rust-analyzer/pull/21249.
     // Needed to support the bidirectional proc-macro server protocol.

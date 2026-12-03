@@ -37,6 +37,8 @@ joern-cli/frontends/abap2cpg/
     │       ├── AbapTypeInferencePass.scala    # Propagates inferred types
     │       └── NamespacePass.scala            # NAMESPACE nodes
     └── test/scala/io/joern/abap2cpg/
+        ├── io/HiddenFolderTests.scala     # Hidden folders and --exclude-regex
+        ├── io/ScanReportTests.scala
         ├── passes/AbapIntegrationTests.scala
         ├── passes/AstCreatorTests.scala
         ├── passes/SecurityStatementTests.scala

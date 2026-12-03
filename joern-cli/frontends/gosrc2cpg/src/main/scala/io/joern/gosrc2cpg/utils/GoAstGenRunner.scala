@@ -25,6 +25,18 @@ object GoAstGenRunner {
   ) extends AstGenRunnerResult
 
   private object astGenMetaData extends AstGenProgramMetaData(name = "goastgen", configPrefix = "gosrc2cpg")
+
+  /** The exclude regex for goastgen.
+    *
+    * goastgen ignores a regex it cannot compile altogether. This must not make it scan hidden folders, so the regex of
+    * the user is dropped in this case. That is not a loss: it is ignored by goastgen anyway, and applied to the
+    * generated files by Joern.
+    */
+  private[utils] def excludeRegexFor(userExcludeRegex: String): String = {
+    val compatible =
+      if (AstGenRunner.Re2IncompatibleSyntax.findFirstIn(userExcludeRegex).isDefined) "" else userExcludeRegex
+    AstGenRunner.excludeRegexWithHiddenFolders(compatible)
+  }
 }
 
 class GoAstGenRunner(config: Config, includeFileRegex: String = "", problemSink: ProblemSink = ProblemSink.LogOnly)
@@ -79,7 +91,7 @@ class GoAstGenRunner(config: Config, includeFileRegex: String = "", problemSink:
   }
 
   override protected def runAstGenNative(in: String, out: Path, exclude: String, include: String): Try[Seq[String]] = {
-    val excludeCommand = if (exclude.isEmpty) Seq.empty else Seq("-exclude", exclude)
+    val excludeCommand = Seq("-exclude", excludeRegexFor(exclude))
     val includeCommand = if (include.isEmpty) Seq.empty else Seq("-include-packages", include)
     ExternalCommand
       .run((astGenCommand +: excludeCommand) ++ includeCommand ++ Seq("-out", out.toString, in))

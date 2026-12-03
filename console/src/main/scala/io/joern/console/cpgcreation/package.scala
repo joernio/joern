@@ -65,7 +65,7 @@ package object cpgcreation {
     val groupCount = mutable.Map.empty[String, Int].withDefaultValue(0)
 
     for {
-      file <- directory.walk().filterNot(_ == directory)
+      file <- directory.walkWithoutHiddenDirectories().filterNot(_ == directory)
       if Files.isRegularFile(file)
       guessedLanguage <- guessLanguageForRegularFile(file)
     } {

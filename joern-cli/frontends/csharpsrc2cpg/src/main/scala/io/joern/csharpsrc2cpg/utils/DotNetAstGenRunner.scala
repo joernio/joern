@@ -71,7 +71,11 @@ class DotNetAstGenRunner(config: Config, problemSink: ProblemSink = ProblemSink.
       )
     }
 
-    (fileDiagnostics.keysIterator ++ failedFiles.iterator.filterNot(fileDiagnostics.contains)).map { file =>
+    // dotnetastgen still lists the files of hidden folders as skipped. They are excluded on purpose, not failures.
+    val reportedFiles = (fileDiagnostics.keysIterator ++ failedFiles.iterator.filterNot(fileDiagnostics.contains))
+      .filterNot(SourceFiles.isInHiddenFolder(_, in.toString))
+
+    reportedFiles.map { file =>
       val reasons =
         if (attributeDiagnostics && failedFiles.contains(file))
           diagnostics.toSeq ++ fileDiagnostics.getOrElse(file, Nil)
@@ -85,7 +89,7 @@ class DotNetAstGenRunner(config: Config, problemSink: ProblemSink = ProblemSink.
   }
 
   override protected def runAstGenNative(in: String, out: Path, exclude: String, include: String): Try[Seq[String]] = {
-    val excludeCommand = if (exclude.isEmpty) Seq.empty else Seq("-e", exclude)
+    val excludeCommand = Seq("-e", AstGenRunner.excludeRegexWithHiddenFolders(exclude))
     ExternalCommand.run(Seq(astGenCommand, "-o", out.toString(), "-i", in) ++ excludeCommand).toTry
   }
 

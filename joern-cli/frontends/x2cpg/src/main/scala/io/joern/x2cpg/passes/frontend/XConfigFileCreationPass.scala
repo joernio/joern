@@ -37,7 +37,10 @@ abstract class XConfigFileCreationPass(cpg: Cpg, private val rootDir: Option[Str
       case Some(root) =>
         Try(Paths.get(root)) match {
           case Success(file) if Files.isDirectory(file) =>
-            file.walk().filter(f => f != file && isConfigFile(f) && isAccepted(root, f)).toArray
+            file
+              .walkWithoutHiddenDirectories()
+              .filter(path => path != file && isConfigFile(path) && isAccepted(root, path))
+              .toArray
           case Success(file) if isConfigFile(file) =>
             Array(file)
           case _ =>
