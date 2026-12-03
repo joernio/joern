@@ -61,9 +61,15 @@ class ForTests extends Rust2CpgSuite(noSysRoot = true) {
           rhs.dispatchType shouldBe DispatchTypes.STATIC_DISPATCH
           rhs.typeFullName shouldBe Defines.Any
 
-          inside(rhs.argument(0)) { case tmp: Identifier =>
-            tmp.name shouldBe "<tmp>0"
-            tmp.typeFullName shouldBe Defines.Any
+          inside(rhs.argument(0)) { case receiver: Call =>
+            receiver.methodFullName shouldBe Operators.addressOf
+            receiver.code shouldBe "&mut <tmp>0"
+            receiver.typeFullName shouldBe Defines.Any
+
+            inside(receiver.argument.l) { case (tmp: Identifier) :: Nil =>
+              tmp.name shouldBe "<tmp>0"
+              tmp.typeFullName shouldBe Defines.Any
+            }
           }
       }
     }
@@ -116,9 +122,10 @@ class ForTestsWithSysroot extends Rust2CpgSuite(noSysRoot = false) {
       inside(cpg.assignment.codeExact("<tmp>0 = xs.into_iter()").argument.sortBy(_.argumentIndex).l) {
         case (lhs: Identifier) :: (rhs: Call) :: Nil =>
           lhs.name shouldBe "<tmp>0"
+          lhs.typeFullName shouldBe "alloc::vec::into_iter::IntoIter<i32, alloc::alloc::Global>"
           rhs.name shouldBe "into_iter"
-          rhs.methodFullName shouldBe s"${Defines.UnresolvedNamespace}::into_iter"
-          rhs.typeFullName shouldBe Defines.Any
+          rhs.methodFullName shouldBe "<alloc::vec::Vec<T, A> as core::iter::traits::collect::IntoIterator>::into_iter"
+          rhs.typeFullName shouldBe "alloc::vec::into_iter::IntoIter<i32, alloc::alloc::Global>"
 
           inside(rhs.argument(0)) { case xs: Identifier =>
             xs.name shouldBe "xs"
@@ -140,13 +147,18 @@ class ForTestsWithSysroot extends Rust2CpgSuite(noSysRoot = false) {
           lhs.name shouldBe "x"
           lhs.typeFullName shouldBe "i32"
           rhs.name shouldBe "next"
-          // TODO(rust_ast_gen): export this `next`'s methodFullName.
-          rhs.methodFullName shouldBe s"${Defines.UnresolvedNamespace}::next"
+          rhs.methodFullName shouldBe "<alloc::vec::into_iter::IntoIter<T, A> as core::iter::traits::iterator::Iterator>::next"
           rhs.typeFullName shouldBe "core::option::Option<i32>"
 
-          inside(rhs.argument(0)) { case tmp: Identifier =>
-            tmp.name shouldBe "<tmp>0"
-            tmp.typeFullName shouldBe Defines.Any
+          inside(rhs.argument(0)) { case receiver: Call =>
+            receiver.methodFullName shouldBe Operators.addressOf
+            receiver.code shouldBe "&mut <tmp>0"
+            receiver.typeFullName shouldBe "&mut alloc::vec::into_iter::IntoIter<i32, alloc::alloc::Global>"
+
+            inside(receiver.argument.l) { case (tmp: Identifier) :: Nil =>
+              tmp.name shouldBe "<tmp>0"
+              tmp.typeFullName shouldBe "alloc::vec::into_iter::IntoIter<i32, alloc::alloc::Global>"
+            }
           }
       }
     }
@@ -183,12 +195,9 @@ class ForTestsWithSysroot extends Rust2CpgSuite(noSysRoot = false) {
           lhs.name shouldBe "<tmp>0"
           rhs.name shouldBe "into_iter"
           rhs.code shouldBe "pairs.into_iter()"
-          rhs.methodFullName shouldBe s"${Defines.UnresolvedNamespace}::into_iter"
+          rhs.methodFullName shouldBe "<alloc::vec::Vec<T, A> as core::iter::traits::collect::IntoIterator>::into_iter"
           rhs.dispatchType shouldBe DispatchTypes.STATIC_DISPATCH
-          // TODO(rust_ast_gen): typeFullName for into_iter()/tmp0.
-          pendingUntilFixed(
-            rhs.typeFullName shouldBe "alloc::vec::into_iter::IntoIter<(i32, bool), alloc::alloc::Global>"
-          )
+          rhs.typeFullName shouldBe "alloc::vec::into_iter::IntoIter<(i32, bool), alloc::alloc::Global>"
 
           inside(rhs.argument.l) { case (pairs: Identifier) :: Nil =>
             pairs.name shouldBe "pairs"
@@ -216,8 +225,7 @@ class ForTestsWithSysroot extends Rust2CpgSuite(noSysRoot = false) {
 
           rhs.name shouldBe "next"
           rhs.code shouldBe "<tmp>0.next()"
-          // TODO(rust_ast_gen): methodFullName for next().
-          rhs.methodFullName shouldBe s"${Defines.UnresolvedNamespace}::next"
+          rhs.methodFullName shouldBe "<alloc::vec::into_iter::IntoIter<T, A> as core::iter::traits::iterator::Iterator>::next"
           rhs.dispatchType shouldBe DispatchTypes.STATIC_DISPATCH
           rhs.typeFullName shouldBe "core::option::Option<(i32, bool)>"
       }
@@ -263,12 +271,9 @@ class ForTestsWithSysroot extends Rust2CpgSuite(noSysRoot = false) {
           lhs.name shouldBe "<tmp>0"
           rhs.name shouldBe "into_iter"
           rhs.code shouldBe "points.into_iter()"
-          rhs.methodFullName shouldBe s"${Defines.UnresolvedNamespace}::into_iter"
+          rhs.methodFullName shouldBe "<alloc::vec::Vec<T, A> as core::iter::traits::collect::IntoIterator>::into_iter"
           rhs.dispatchType shouldBe DispatchTypes.STATIC_DISPATCH
-          // TODO(rust_ast_gen): typeFullName for into_iter()/tmp0.
-          pendingUntilFixed(
-            rhs.typeFullName shouldBe "alloc::vec::into_iter::IntoIter<rust2cpgtest::Point, alloc::alloc::Global>"
-          )
+          rhs.typeFullName shouldBe "alloc::vec::into_iter::IntoIter<rust2cpgtest::Point, alloc::alloc::Global>"
 
           inside(rhs.argument.l) { case (points: Identifier) :: Nil =>
             points.name shouldBe "points"
@@ -294,8 +299,7 @@ class ForTestsWithSysroot extends Rust2CpgSuite(noSysRoot = false) {
           lhs.name shouldBe "<tmp>1"
           rhs.name shouldBe "next"
           rhs.code shouldBe "<tmp>0.next()"
-          // TODO(rust_ast_gen): methodFullName for next().
-          rhs.methodFullName shouldBe s"${Defines.UnresolvedNamespace}::next"
+          rhs.methodFullName shouldBe "<alloc::vec::into_iter::IntoIter<T, A> as core::iter::traits::iterator::Iterator>::next"
           rhs.dispatchType shouldBe DispatchTypes.STATIC_DISPATCH
       }
     }
