@@ -462,7 +462,6 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
     }
   }
 
-  @tailrec
   private def createAssignmentsForPattern(
     pat: Pat,
     mkSourceAst: () => Ast,
@@ -488,8 +487,12 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
       case orPat: OrPat                   => createAssignmentsForOrPattern(orPat, mkSourceAst)
       case macroPat: MacroPat             =>
         macroPat.macroCall.macroExpansion match {
-          case Some(pat: Pat) => createAssignmentsForPattern(pat, mkSourceAst, codeOverride)
-          case _              => macroNotExpanded(macroPat.macroCall) :: Nil
+          case Some(pat: Pat) =>
+            withMacroCall(macroPat.macroCall) {
+              createAssignmentsForPattern(pat, mkSourceAst, codeOverride)
+            }
+          case _ =>
+            macroNotExpanded(macroPat.macroCall) :: Nil
         }
       case _ => notHandledYet(pat) :: Nil
     }
