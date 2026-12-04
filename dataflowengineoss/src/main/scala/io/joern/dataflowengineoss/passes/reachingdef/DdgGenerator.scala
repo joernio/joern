@@ -20,6 +20,7 @@ import io.shiftleft.semanticcpg.language.*
 import io.shiftleft.semanticcpg.utils.MemberAccess.isFieldAccess
 import io.shiftleft.codepropertygraph.generated.DiffGraphBuilder
 
+import scala.annotation.tailrec
 import scala.collection.{Set, mutable}
 
 /** Creation of data dependence edges based on solution of the ReachingDefProblem.
@@ -485,6 +486,7 @@ private[reachingdef] class UsageAnalyzer(
   private val allNodes     = in.keys.toList
   private val containerSet =
     Set(Operators.fieldAccess, Operators.indexAccess, Operators.indirectIndexAccess, Operators.indirectFieldAccess)
+  private val nestedFieldAccessSet = Set(Operators.fieldAccess, Operators.indirectFieldAccess)
   private val indirectionAccessSet = Set(Operators.addressOf, Operators.indirection)
 
   /** `isUsing` matches a use with a definition under any one of five conditions, and each of them requires the two to
@@ -516,7 +518,7 @@ private[reachingdef] class UsageAnalyzer(
           add(definitionsByString, call.code)
         }
         if (containerSet.contains(call.name)) {
-          call.argument.headOption.foreach(base => add(containersByBaseString, nodeToString(base)))
+          foreachContainerBase(call)(base => add(containersByBaseString, nodeToString(base)))
         }
         add(callsByAliasKey, aliasKey(call))
         if (pointerAliases.nonEmpty) rootDeclOf(call).foreach(add(callsByRootDeclaration, _))
@@ -639,6 +641,34 @@ private[reachingdef] class UsageAnalyzer(
   def isUsing(use: CfgNode, inElemNode: CfgNode): Boolean =
     sameVariable(use, inElemNode) || isContainer(use, inElemNode) || isPart(use, inElemNode) || isAlias(use, inElemNode)
 
+  /** Whether `baseCall` is a direct or indirect field access that can form a nested chain with its outer access. */
+  private def nestsIntoBase(outerName: String, baseCall: Call): Boolean =
+    nestedFieldAccessSet.contains(outerName) && nestedFieldAccessSet.contains(baseCall.name)
+
+  @tailrec
+  private def foreachNestedBase(outerName: String, baseMaybe: Option[CfgNode], visit: CfgNode => Unit): Unit = {
+    baseMaybe match {
+      case None       =>
+      case Some(base) =>
+        visit(base)
+        base match {
+          case baseCall: Call if nestsIntoBase(outerName, baseCall) =>
+            foreachNestedBase(
+              baseCall.name,
+              baseCall.argument.headOption.collect { case nestedBase: CfgNode => nestedBase },
+              visit
+            )
+          case _ =>
+        }
+    }
+  }
+
+  /** Visits nested bases of a field access, immediate base first: for `a.b.c`, both `a.b` and `a`. Indexed accesses
+    * stop at their immediate base, so a struct parameter is not treated as the container of a write to an element.
+    */
+  private def foreachContainerBase(call: Call)(visit: CfgNode => Unit): Unit =
+    foreachNestedBase(call.name, call.argument.headOption.collect { case base: CfgNode => base }, visit)
+
   /** Base for container matching; peel `info->attrs` under `info->attrs[i]` only. */
   private def containerBaseForMatching(container: Call): Option[CfgNode] =
     (container.name, container.argument.headOption) match {
@@ -647,15 +677,31 @@ private[reachingdef] class UsageAnalyzer(
       case (_, maybeBase) => maybeBase.collect { case node: CfgNode => node }
     }
 
+  @tailrec
+  private def nestedBaseMatches(use: CfgNode, outerName: String, base: CfgNode): Boolean = {
+    if (sameRoot(use, base) && nodeToString(use) == nodeToString(base)) {
+      true
+    } else {
+      base match {
+        case baseCall: Call if nestsIntoBase(outerName, baseCall) =>
+          baseCall.argument.headOption match {
+            case Some(nestedBase: CfgNode) => nestedBaseMatches(use, baseCall.name, nestedBase)
+            case _                         => false
+          }
+        case _ => false
+      }
+    }
+  }
+
   /** Determine whether the node `use` describes a container for `inElement`, e.g., use = `ptr` while inElement =
     * `ptr->foo`.
     */
   private def isContainer(use: CfgNode, inElement: CfgNode): Boolean = {
     inElement match {
       case call: Call if containerSet.contains(call.name) =>
-        // Keep upstream base (e.g. `c->buf` for `c->buf[idx]`) so struct params are not containers for field writes.
-        call.argument.headOption.exists { base =>
-          sameRoot(use, base) && nodeToString(use) == nodeToString(base)
+        call.argument.headOption match {
+          case Some(base: CfgNode) => nestedBaseMatches(use, call.name, base)
+          case _                   => false
         }
       case _ => false
     }
