@@ -77,6 +77,7 @@ class AstCreationPass(
               symbolSolver,
               config.keepTypeArguments,
               loggedExceptionCounts,
+              sourceParser.sourceMap(filename),
               report
             )(config.schemaValidation, config.disableTypeFallback)
               .createAst()
