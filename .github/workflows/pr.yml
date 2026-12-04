@@ -3,6 +3,8 @@ on: pull_request
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref }}
   cancel-in-progress: true
+env:
+  SBT_OPTS: -Xms1G -Xmx4G
 jobs:
   lint-and-format:
     runs-on: ubuntu-latest

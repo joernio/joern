@@ -3,6 +3,8 @@ on:
   schedule:
     - cron: "0 7 * * *" # run once daily - will not create a new release if the current HEAD already has a version tag
   workflow_dispatch:    # allow to manually trigger this workflow
+env:
+  SBT_OPTS: -Xms1G -Xmx4G
 jobs:
   release:
     if: github.repository_owner == 'joernio'

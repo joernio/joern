@@ -4,6 +4,8 @@ on:
   push:
     branches: [master, main]
     tags: ["*"]
+env:
+  SBT_OPTS: -Xms1G -Xmx4G
 jobs:
   test:
     concurrency: master
