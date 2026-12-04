@@ -234,10 +234,12 @@ class MacroTests extends Rust2CpgSuite(noSysRoot = true) {
           aLocal.name shouldBe "a"
           aLocal.typeFullName shouldBe "i32"
           aAssign.code shouldBe "a = <tmp>0.0"
+          aAssign.lineNumber shouldBe Some(4)
 
           bLocal.name shouldBe "b"
           bLocal.typeFullName shouldBe "i32"
           bAssign.code shouldBe "b = <tmp>0.1"
+          bAssign.lineNumber shouldBe Some(4)
       }
     }
   }
