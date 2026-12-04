@@ -20,6 +20,7 @@ import io.shiftleft.semanticcpg.language.*
 import io.shiftleft.semanticcpg.utils.MemberAccess.isFieldAccess
 import io.shiftleft.codepropertygraph.generated.DiffGraphBuilder
 
+import scala.annotation.tailrec
 import scala.collection.{Set, mutable}
 
 /** Creation of data dependence edges based on solution of the ReachingDefProblem.
@@ -640,26 +641,33 @@ private[reachingdef] class UsageAnalyzer(
   def isUsing(use: CfgNode, inElemNode: CfgNode): Boolean =
     sameVariable(use, inElemNode) || isContainer(use, inElemNode) || isPart(use, inElemNode) || isAlias(use, inElemNode)
 
-  /** Visits nested bases of a field access, immediate base first: for `a.b.c`, both `a.b` and `a`. Direct and indirect
-    * field accesses nest into each other; indexed accesses stop at their immediate base, so a struct parameter is not
-    * treated as the container of a write to one of its elements.
-    */
-  private def foreachContainerBase(call: Call)(visit: CfgNode => Unit): Unit = {
-    var outerName = call.name
-    var baseMaybe = call.argument.headOption.collect { case base: CfgNode => base }
-    while (baseMaybe.nonEmpty) {
-      val base = baseMaybe.get
-      visit(base)
-      base match {
-        case baseCall: Call
-            if nestedFieldAccessSet.contains(outerName) && nestedFieldAccessSet.contains(baseCall.name) =>
-          outerName = baseCall.name
-          baseMaybe = baseCall.argument.headOption.collect { case nestedBase: CfgNode => nestedBase }
-        case _ =>
-          baseMaybe = None
-      }
+  /** Whether `baseCall` is a direct or indirect field access that can form a nested chain with its outer access. */
+  private def nestsIntoBase(outerName: String, baseCall: Call): Boolean =
+    nestedFieldAccessSet.contains(outerName) && nestedFieldAccessSet.contains(baseCall.name)
+
+  @tailrec
+  private def foreachNestedBase(outerName: String, baseMaybe: Option[CfgNode], visit: CfgNode => Unit): Unit = {
+    baseMaybe match {
+      case None       =>
+      case Some(base) =>
+        visit(base)
+        base match {
+          case baseCall: Call if nestsIntoBase(outerName, baseCall) =>
+            foreachNestedBase(
+              baseCall.name,
+              baseCall.argument.headOption.collect { case nestedBase: CfgNode => nestedBase },
+              visit
+            )
+          case _ =>
+        }
     }
   }
+
+  /** Visits nested bases of a field access, immediate base first: for `a.b.c`, both `a.b` and `a`. Indexed accesses
+    * stop at their immediate base, so a struct parameter is not treated as the container of a write to an element.
+    */
+  private def foreachContainerBase(call: Call)(visit: CfgNode => Unit): Unit =
+    foreachNestedBase(call.name, call.argument.headOption.collect { case base: CfgNode => base }, visit)
 
   /** Base for container matching; peel `info->attrs` under `info->attrs[i]` only. */
   private def containerBaseForMatching(container: Call): Option[CfgNode] =
@@ -669,13 +677,13 @@ private[reachingdef] class UsageAnalyzer(
       case (_, maybeBase) => maybeBase.collect { case node: CfgNode => node }
     }
 
+  @tailrec
   private def nestedBaseMatches(use: CfgNode, outerName: String, base: CfgNode): Boolean = {
     if (sameRoot(use, base) && nodeToString(use) == nodeToString(base)) {
       true
     } else {
       base match {
-        case baseCall: Call
-            if nestedFieldAccessSet.contains(outerName) && nestedFieldAccessSet.contains(baseCall.name) =>
+        case baseCall: Call if nestsIntoBase(outerName, baseCall) =>
           baseCall.argument.headOption match {
             case Some(nestedBase: CfgNode) => nestedBaseMatches(use, baseCall.name, nestedBase)
             case _                         => false
