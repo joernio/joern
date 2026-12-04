@@ -516,7 +516,7 @@ private[reachingdef] class UsageAnalyzer(
           add(definitionsByString, call.code)
         }
         if (containerSet.contains(call.name)) {
-          call.argument.headOption.foreach(base => add(containersByBaseString, nodeToString(base)))
+          containerBases(call).foreach(base => add(containersByBaseString, nodeToString(base)))
         }
         add(callsByAliasKey, aliasKey(call))
         if (pointerAliases.nonEmpty) rootDeclOf(call).foreach(add(callsByRootDeclaration, _))
@@ -639,6 +639,24 @@ private[reachingdef] class UsageAnalyzer(
   def isUsing(use: CfgNode, inElemNode: CfgNode): Boolean =
     sameVariable(use, inElemNode) || isContainer(use, inElemNode) || isPart(use, inElemNode) || isAlias(use, inElemNode)
 
+  /** Nested bases of a field access, innermost last: for `a.b.c`, both `a.b` and `a`. Indexed and pointer accesses stop
+    * at their immediate base, so a struct parameter is not treated as the container of a write to one of its elements.
+    */
+  private def containerBases(call: Call, depth: Int = 4): List[CfgNode] = {
+    if (depth < 0 || !containerSet.contains(call.name)) {
+      Nil
+    } else {
+      call.argument.headOption.collect { case base: CfgNode => base }.toList.flatMap { base =>
+        val nestedBases = base match {
+          case baseCall: Call if call.name == Operators.fieldAccess && baseCall.name == Operators.fieldAccess =>
+            containerBases(baseCall, depth - 1)
+          case _ => Nil
+        }
+        base :: nestedBases
+      }
+    }
+  }
+
   /** Base for container matching; peel `info->attrs` under `info->attrs[i]` only. */
   private def containerBaseForMatching(container: Call): Option[CfgNode] =
     (container.name, container.argument.headOption) match {
@@ -653,8 +671,7 @@ private[reachingdef] class UsageAnalyzer(
   private def isContainer(use: CfgNode, inElement: CfgNode): Boolean = {
     inElement match {
       case call: Call if containerSet.contains(call.name) =>
-        // Keep upstream base (e.g. `c->buf` for `c->buf[idx]`) so struct params are not containers for field writes.
-        call.argument.headOption.exists { base =>
+        containerBases(call).exists { base =>
           sameRoot(use, base) && nodeToString(use) == nodeToString(base)
         }
       case _ => false
