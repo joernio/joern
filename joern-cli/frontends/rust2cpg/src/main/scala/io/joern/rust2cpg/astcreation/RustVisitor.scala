@@ -1511,7 +1511,7 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
   //   WHILE (UNKNOWN) {
   //     LOCAL tmp2
   //     <createLocalsForBindings(pat)>
-  //     tmp2 = tmp.next()
+  //     tmp2 = (&mut tmp).next()
   //     <createAssignmentsForPattern(pat, tmp2)>
   //     body
   //   }
@@ -1523,10 +1523,11 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
   //    None      => break
   //  }
   private def visitForExpr(forExpr: ForExpr): Ast = {
-    val iterable     = forExpr.expr
-    val tmpName      = contextStack.nextTmpName()
-    val tmpLocalAst  = localAst(iterable, tmpName, tmpName, Defines.Any)
-    val typeFullName = typeFullNameForPat(forExpr.pat)
+    val iterable             = forExpr.expr
+    val tmpName              = contextStack.nextTmpName()
+    val iteratorTypeFullName = forExpr.forExprIteratorTypeFullName.getOrElse(Defines.Any)
+    val tmpLocalAst          = localAst(iterable, tmpName, tmpName, iteratorTypeFullName)
+    val itemTypeFullName     = forExpr.forExprItemTypeFullName.getOrElse(typeFullNameForPat(forExpr.pat))
 
     // tmp = y.into_iter()
     val intoIterAssignAst = {
@@ -1537,13 +1538,13 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
         node = iterable,
         code = intoIterCode,
         name = intoIterName,
-        methodFullName = combineRustFullName(Defines.UnresolvedNamespace, intoIterName),
+        methodFullName = forExpr.forExprIntoIterMethodFullName
+          .getOrElse(combineRustFullName(Defines.UnresolvedNamespace, intoIterName)),
         dispatchType = DispatchTypes.STATIC_DISPATCH,
         signature = None,
-        // TODO(rust_ast_gen): include what would be the type for this into_iter() call.
-        typeFullName = Some(Defines.Any)
+        typeFullName = Some(iteratorTypeFullName)
       )
-      val tmpIdentAst = identifierAst(iterable, tmpName, tmpName, Defines.Any)
+      val tmpIdentAst = identifierAst(iterable, tmpName, tmpName, iteratorTypeFullName)
       callAst(
         assignmentNode(iterable, s"$tmpName = $intoIterCode"),
         Seq(tmpIdentAst, callAst(intoIterCall, Seq.empty, base = Some(receiverAst)))
@@ -1553,20 +1554,30 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
     // tmp.next()
     def mkNextAst(): Ast = {
       val nextName         = "next"
-      val nextTypeFullName = typeFullName match {
+      val nextTypeFullName = itemTypeFullName match {
         case Defines.Any => Defines.Any
-        case other       => s"core::option::Option<$other>"
+        case typ         => s"core::option::Option<$typ>"
       }
+      // NB: Iterator::next takes &mut self.
+      val receiverTypeFullName = iteratorTypeFullName match {
+        case Defines.Any => Defines.Any
+        case typ         => s"&mut $typ"
+      }
+      val receiverAst = callAst(
+        callNode = operatorCallNode(forExpr.pat, s"&mut $tmpName", Operators.addressOf, Some(receiverTypeFullName)),
+        arguments = Seq(identifierAst(forExpr.pat, tmpName, tmpName, iteratorTypeFullName))
+      )
       val nextCall = callNode(
         node = forExpr.pat,
         code = s"$tmpName.$nextName()",
         name = nextName,
-        methodFullName = combineRustFullName(Defines.UnresolvedNamespace, nextName),
+        methodFullName = forExpr.forExprNextMethodFullName
+          .getOrElse(combineRustFullName(Defines.UnresolvedNamespace, nextName)),
         dispatchType = DispatchTypes.STATIC_DISPATCH,
         signature = None,
         typeFullName = Some(nextTypeFullName)
       )
-      callAst(nextCall, Seq.empty, base = Some(identifierAst(forExpr.pat, tmpName, tmpName, Defines.Any)))
+      callAst(nextCall, Seq.empty, base = Some(receiverAst))
     }
 
     val bodyAst = contextStack.within(new BlockContext) {
@@ -1576,8 +1587,8 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
         localAsts ++ createAssignmentsForPattern(forExpr.pat, mkNextAst)
       } else {
         val itemName       = contextStack.nextTmpName()
-        val itemLocalAst   = localAst(forExpr.pat, itemName, itemName, typeFullName)
-        val mkItemIdentAst = () => identifierAst(forExpr.pat, itemName, itemName, typeFullName)
+        val itemLocalAst   = localAst(forExpr.pat, itemName, itemName, itemTypeFullName)
+        val mkItemIdentAst = () => identifierAst(forExpr.pat, itemName, itemName, itemTypeFullName)
         val nextAst        = mkNextAst()
         val itemAssignAst  =
           callAst(
