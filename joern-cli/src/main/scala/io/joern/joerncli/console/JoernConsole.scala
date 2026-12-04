@@ -41,8 +41,16 @@ class JoernConsole extends Console[JoernProject](new JoernWorkspaceLoader) {
 
   override def applyDefaultOverlays(cpg: Cpg): Cpg = {
     super.applyDefaultOverlays(cpg)
-    _runAnalyzer(new OssDataFlow(ossDataFlowOptions))
+    _runAnalyzer(dataFlowLayer())
   }
+
+  /** The data-flow layer, built with the options in [[ossDataFlowOptions]].
+    *
+    * The `Semantics` is passed explicitly: `OssDataFlow` defaults it to the one of its options, but the implicit
+    * [[semantics]] of this console would take precedence over that default and the options' own would be ignored.
+    */
+  private[joerncli] def dataFlowLayer(): OssDataFlow =
+    new OssDataFlow(ossDataFlowOptions)(ossDataFlowOptions.semantics)
 
 }
 
