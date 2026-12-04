@@ -1,6 +1,7 @@
 package io.joern.jimple2cpg.querying
 
 import io.joern.jimple2cpg.testfixtures.JimpleCode2CpgFixture
+import io.shiftleft.codepropertygraph.generated.DispatchTypes
 import io.shiftleft.semanticcpg.language.{NoResolve, _}
 
 class DynamicCallGraphTests extends JimpleCode2CpgFixture {
@@ -101,6 +102,39 @@ class DynamicCallGraphTests extends JimpleCode2CpgFixture {
       cpg.call.name("foo").callee.definingTypeDecl.fullName.toSetMutable shouldBe Set("Foo")
     }
 
+  }
+
+  "call on super" should {
+    val cpg = code("""
+        |class Root {
+        |  void n() {}
+        |}
+        |
+        |class A extends Root {
+        |  void n() {}
+        |}
+        |
+        |class B extends A {
+        |  void n() {
+        |    super.n();
+        |  }
+        |}
+        |
+        |class C extends B {
+        |  void n() {}
+        |}
+        |""".stripMargin).cpg
+
+    "use static dispatch" in {
+      val List(call) = cpg.method.fullNameExact("B.n:void()").call.nameExact("n").l
+      call.dispatchType shouldBe DispatchTypes.STATIC_DISPATCH
+      call.methodFullName shouldBe "A.n:void()"
+    }
+
+    "resolve only to the superclass implementation" in {
+      val List(call) = cpg.method.fullNameExact("B.n:void()").call.nameExact("n").l
+      call.callee.fullName.l shouldBe List("A.n:void()")
+    }
   }
 
 }
