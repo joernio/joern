@@ -13,7 +13,8 @@ import scala.util.Try
 object RustAstGenRunner {
   private val logger = LoggerFactory.getLogger(getClass)
 
-  private object astGenMetaData extends AstGenProgramMetaData(name = "rust_ast_gen", configPrefix = "rust2cpg")
+  private object astGenMetaData
+      extends AstGenProgramMetaData(name = "rust_ast_gen", configPrefix = "rust2cpg", versionFlag = "--version")
 
   /** Syntax of Java regexes that rust_ast_gen rejects: what RE2 does not support, and Unicode property classes. */
   private val UnsupportedRegexSyntax = s"${AstGenRunner.Re2IncompatibleSyntax}|\\\\[pP]".r.unanchored

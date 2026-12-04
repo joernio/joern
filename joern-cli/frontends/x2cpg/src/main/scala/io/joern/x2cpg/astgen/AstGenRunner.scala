@@ -409,7 +409,8 @@ abstract class AstGenRunner(
         logger.debug(s"Using ${metaData.name} from '$debugMsgPath'")
         true
       case Some(out) =>
-        val installedVersion = out.mkString.strip()
+        // A clap --version prints "<name> <version>".
+        val installedVersion = out.mkString.strip().stripPrefix(s"${metaData.name} ")
         if (
           installedVersion != "unknown" &&
           Try(VersionHelper.compare(installedVersion, compatibleVersion)).toOption.getOrElse(-1) >= 0
