@@ -1581,9 +1581,13 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
     }
 
     val bodyAst = contextStack.within(new BlockContext) {
-      val bindings    = collectPatternBindings(forExpr.pat)
-      val localAsts   = createLocalsForBindings(bindings)
-      val bindingAsts = if (bindings.length == 1) {
+      val bindings        = collectPatternBindings(forExpr.pat)
+      val localAsts       = createLocalsForBindings(bindings)
+      val isPlainIdentPat = forExpr.pat match {
+        case identPat: IdentPat => identPat.isPath.isEmpty && identPat.pat.isEmpty
+        case _                  => false
+      }
+      val bindingAsts = if (isPlainIdentPat) {
         localAsts ++ createAssignmentsForPattern(forExpr.pat, mkNextAst)
       } else {
         val itemName       = contextStack.nextTmpName()

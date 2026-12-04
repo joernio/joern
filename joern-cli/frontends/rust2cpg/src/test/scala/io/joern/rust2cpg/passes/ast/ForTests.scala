@@ -318,4 +318,47 @@ class ForTestsWithSysroot extends Rust2CpgSuite(noSysRoot = false) {
       }
     }
   }
+
+  "for loop over record pattern with single binding" should {
+    val cpg = code("""
+        |struct Point { x: i32, y: bool }
+        |fn main(points: Vec<Point>) {
+        | for Point { x, .. } in points {
+        |  foo(x);
+        | };
+        |}
+        |""".stripMargin)
+
+    "have correct locals" in {
+      inside(cpg.whileBlock.astChildren.isBlock.astChildren.isLocal.l) { case tmp :: xLocal :: Nil =>
+        tmp.name shouldBe "<tmp>1"
+        tmp.typeFullName shouldBe "rust2cpgtest::Point"
+
+        xLocal.name shouldBe "x"
+        xLocal.typeFullName shouldBe "i32"
+      }
+    }
+
+    "have correct next assignment" in {
+      inside(cpg.assignment.where(_.target.isIdentifier.nameExact("<tmp>1")).argument.sortBy(_.argumentIndex).l) {
+        case (lhs: Identifier) :: (rhs: Call) :: Nil =>
+          lhs.name shouldBe "<tmp>1"
+          lhs.typeFullName shouldBe "rust2cpgtest::Point"
+
+          rhs.name shouldBe "next"
+          rhs.code shouldBe "<tmp>0.next()"
+          rhs.methodFullName shouldBe "<alloc::vec::into_iter::IntoIter<T, A> as core::iter::traits::iterator::Iterator>::next"
+          rhs.dispatchType shouldBe DispatchTypes.STATIC_DISPATCH
+          rhs.typeFullName shouldBe "core::option::Option<rust2cpgtest::Point>"
+      }
+    }
+
+    "have correct binding assignments" in {
+      inside(cpg.assignment.where(_.target.isIdentifier.nameExact("x")).source.l) { case (fieldAccess: Call) :: Nil =>
+        fieldAccess.methodFullName shouldBe Operators.fieldAccess
+        fieldAccess.code shouldBe "<tmp>1.x"
+        fieldAccess.typeFullName shouldBe "i32"
+      }
+    }
+  }
 }
