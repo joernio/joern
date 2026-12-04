@@ -1049,11 +1049,8 @@ class ImplTests extends Rust2CpgSuite(noSysRoot = true) {
       )
     }
 
-    // TODO(rust_ast_gen): missing const N.
     "have correct trait typeDecl fullName" in {
-      pendingUntilFixed {
-        cpg.typeDecl.nameExact("Tr").fullName.l shouldBe List("rust2cpgtest::Tr<N>")
-      }
+      cpg.typeDecl.nameExact("Tr").where(_.method.nameExact("m")).fullName.l shouldBe List("rust2cpgtest::Tr<N>")
     }
 
     "have correct methodFullName" in {
