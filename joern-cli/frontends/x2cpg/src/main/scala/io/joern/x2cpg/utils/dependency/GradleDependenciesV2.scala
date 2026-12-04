@@ -15,7 +15,7 @@ import java.nio.charset.Charset
 import java.nio.file.{Files, Path, Paths}
 import scala.io.Source
 import scala.jdk.CollectionConverters.*
-import scala.util.{Failure, Random, Success, Try, Using}
+import scala.util.{DynamicVariable, Failure, Random, Success, Try, Using}
 
 object GradleDependenciesV2 {
   // TODO: Several private members below are duplicated verbatim from `GradleDependencies` (V1):
@@ -30,6 +30,14 @@ object GradleDependenciesV2 {
   private[dependency] val dependencyInfoSubdir = "dependencyInfo"
 
   private val logger = LoggerFactory.getLogger(getClass)
+
+  /** Test seam: while set (for the current thread and the threads it spawns), [[get]] calls this function with the
+    * project directory and the directory the per-project dependency info JSONs have to be written to instead of running
+    * Gradle. Running Gradle needs a distribution, plugins and dependencies from remote repositories, which makes tests
+    * that only care about the resolver's own logic flaky.
+    */
+  private[joern] val dependencyInfoProducerOverride: DynamicVariable[Option[(Path, Path) => Unit]] =
+    new DynamicVariable(None)
 
   private def getGradleHome: Option[JFile] = {
     sys.env
@@ -215,6 +223,22 @@ object GradleDependenciesV2 {
     problems: ProblemSink = ProblemSink.LogOnly
   ): Boolean = {
     logger.info(s"Fetching Gradle project information at path `$projectDir`.")
+    dependencyInfoProducerOverride.value match {
+      case Some(produce) =>
+        produce(projectDir, destinationDir.resolve(dependencyInfoSubdir))
+        true
+      case None =>
+        getFromGradle(projectDir, destinationDir, configurationNameOverride, androidVariantOverride, problems)
+    }
+  }
+
+  private def getFromGradle(
+    projectDir: Path,
+    destinationDir: Path,
+    configurationNameOverride: Option[String],
+    androidVariantOverride: Option[String],
+    problems: ProblemSink
+  ): Boolean = {
     acquireInitTmpFileAndConn(projectDir, problems) match {
       case Failure(_)                            => false
       case Success((initScriptFile, connection)) =>

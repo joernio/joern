@@ -1,0 +1,54 @@
+[
+  {
+    "artifactDependencies": [
+      {
+        "path": "${ARTIFACT_ROOT}/kotlin-stdlib-1.9.23.jar",
+        "extension": "jar",
+        "classifier": null,
+        "name": "kotlin-stdlib",
+        "version": "1.9.23",
+        "group": "org.jetbrains.kotlin"
+      },
+      {
+        "path": "${ARTIFACT_ROOT}/kotlin-stdlib-1.9.23.jar",
+        "extension": "jar",
+        "classifier": null,
+        "name": "kotlin-stdlib",
+        "version": "1.9.23",
+        "group": "org.jetbrains.kotlin"
+      }
+    ],
+    "projectName": ":core",
+    "sourceDependencies": [
+      ":sharedUtils"
+    ],
+    "sourceRoots": [
+      "${CODE_ROOT}/gradle-test-project/core/src/main/kotlin"
+    ]
+  },
+  {
+    "artifactDependencies": [
+      {
+        "path": "${ARTIFACT_ROOT}/kotlin-stdlib-1.9.23.jar",
+        "extension": "jar",
+        "classifier": null,
+        "name": "kotlin-stdlib",
+        "version": "1.9.23",
+        "group": "org.jetbrains.kotlin"
+      },
+      {
+        "path": "${ARTIFACT_ROOT}/kotlin-stdlib-1.9.23.jar",
+        "extension": "jar",
+        "classifier": null,
+        "name": "kotlin-stdlib",
+        "version": "1.9.23",
+        "group": "org.jetbrains.kotlin"
+      }
+    ],
+    "projectName": ":sharedUtils",
+    "sourceDependencies": [],
+    "sourceRoots": [
+      "${CODE_ROOT}/gradle-test-project/sharedUtils/src/main/kotlin"
+    ]
+  }
+]

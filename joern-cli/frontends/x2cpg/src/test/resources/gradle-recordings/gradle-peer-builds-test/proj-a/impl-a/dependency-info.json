@@ -1,0 +1,27 @@
+[
+  {
+    "artifactDependencies": [
+      {
+        "path": "${ARTIFACT_ROOT}/kotlin-stdlib-1.9.23.jar",
+        "extension": "jar",
+        "classifier": null,
+        "name": "kotlin-stdlib",
+        "version": "1.9.23",
+        "group": "org.jetbrains.kotlin"
+      },
+      {
+        "path": "${ARTIFACT_ROOT}/kotlin-stdlib-1.9.23.jar",
+        "extension": "jar",
+        "classifier": null,
+        "name": "kotlin-stdlib",
+        "version": "1.9.23",
+        "group": "org.jetbrains.kotlin"
+      }
+    ],
+    "projectName": ":impl-a",
+    "sourceDependencies": [],
+    "sourceRoots": [
+      "${CODE_ROOT}/gradle-peer-builds-test/proj-a/impl-a/src/main/kotlin"
+    ]
+  }
+]

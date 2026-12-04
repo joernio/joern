@@ -1,8 +1,7 @@
 package io.joern.x2cpg.utils
 
-import io.joern.x2cpg.testfixtures.NetworkTest
-import io.joern.x2cpg.utils.ArtifactFetcherTests.artifactFetcherTest
-import io.joern.x2cpg.testfixtures.RetryableAssertion.{eventually, NetworkRetryConfig, RetryConfig}
+import io.joern.x2cpg.testfixtures.LocalHttpServer
+import io.joern.x2cpg.testfixtures.LocalHttpServer.Response
 import io.shiftleft.semanticcpg.utils.FileUtil
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
@@ -12,40 +11,76 @@ import java.nio.file.{Files, Path}
 
 class ArtifactFetcherTests extends AnyWordSpec with Matchers {
 
-  // An arbitrary small artifact
-  private val testArtifact = HttpArtifact(
-    url = "https://repo1.maven.org/maven2/javax/inject/javax.inject/1/javax.inject-1.jar",
-    sha256 = "91c77044a50c481636c32d916fd89c9118a72195390452c81065080f957de7ff"
-  )
+  private val ArtifactPath = "/maven2/javax/inject/javax.inject/1/javax.inject-1.jar"
+  private val content      = "not really a jar, but the fetcher does not care".getBytes("UTF-8")
+  private val contentHash  = HashUtil.sha256(content)
+
+  /** Runs `test` against a fresh cache directory and a local server that is shut down afterwards. */
+  private def withServerAndCache(test: (LocalHttpServer, ArtifactFetcher) => Unit): Unit = {
+    LocalHttpServer.using { server =>
+      FileUtil.usingTemporaryDirectory("artifact-fetcher-test-") { tmpDir =>
+        test(server, ArtifactFetcher(tmpDir))
+      }
+    }
+  }
 
   "ArtifactFetcher" should {
 
-    "download and cache a public artifact" taggedAs NetworkTest in {
-      artifactFetcherTest { tmpDir =>
-        val fetcher = ArtifactFetcher(tmpDir)
-        val result  = fetcher.fetch(testArtifact)
+    "download and cache an artifact" in {
+      withServerAndCache { (server, fetcher) =>
+        server.serve(ArtifactPath, Response.Ok(content))
+        val result = fetcher.fetch(HttpArtifact(server.urlFor(ArtifactPath), contentHash))
         result shouldBe defined
         val path = result.get
         Files.exists(path) shouldBe true
         path.getFileName.toString shouldBe "javax.inject-1.jar"
-        HashUtil.sha256(path) shouldBe testArtifact.sha256
+        HashUtil.sha256(path) shouldBe contentHash
       }
     }
 
-    "return the cached path on second fetch" taggedAs NetworkTest in {
-      artifactFetcherTest { tmpDir =>
-        val fetcher = ArtifactFetcher(tmpDir)
-        val path1   = fetcher.fetch(testArtifact)
-        val path2   = fetcher.fetch(testArtifact)
+    "return the cached path on second fetch without downloading again" in {
+      withServerAndCache { (server, fetcher) =>
+        server.serve(ArtifactPath, Response.Ok(content))
+        val artifact = HttpArtifact(server.urlFor(ArtifactPath), contentHash)
+        val path1    = fetcher.fetch(artifact)
+        val path2    = fetcher.fetch(artifact)
+        path1 shouldBe defined
         path1 shouldBe path2
+        server.requestCount(ArtifactPath) shouldBe 1
       }
     }
 
-    "return None on incorrect hash" taggedAs NetworkTest in {
-      artifactFetcherTest { tmpDir =>
-        val fetcher     = ArtifactFetcher(tmpDir)
-        val badArtifact = testArtifact.copy(sha256 = "0000000000000000000000000000000000000000000000000000000000000000")
+    "return None on incorrect hash" in {
+      withServerAndCache { (server, fetcher) =>
+        server.serve(ArtifactPath, Response.Ok(content))
+        val badArtifact = HttpArtifact(server.urlFor(ArtifactPath), "0" * 64)
         fetcher.fetch(badArtifact) shouldBe None
+      }
+    }
+
+    "return None for a non-retryable error status" in {
+      withServerAndCache { (server, fetcher) =>
+        server.serve(ArtifactPath, Response.Status(404))
+        fetcher.fetch(HttpArtifact(server.urlFor(ArtifactPath), contentHash)) shouldBe None
+      }
+    }
+
+    "signal retryable error statuses with an IOException" in {
+      for (status <- Seq(408, 429, 500, 502, 503, 504)) withClue(s"status $status: ") {
+        withServerAndCache { (server, fetcher) =>
+          server.serve(ArtifactPath, Response.Status(status))
+          an[IOException] should be thrownBy fetcher.fetch(HttpArtifact(server.urlFor(ArtifactPath), contentHash))
+        }
+      }
+    }
+
+    "succeed when retried after a transient error" in {
+      withServerAndCache { (server, fetcher) =>
+        server.serve(ArtifactPath, Response.Status(429), Response.Ok(content))
+        val artifact = HttpArtifact(server.urlFor(ArtifactPath), contentHash)
+        an[IOException] should be thrownBy fetcher.fetch(artifact)
+        fetcher.fetch(artifact) shouldBe defined
+        server.requestCount(ArtifactPath) shouldBe 2
       }
     }
   }
@@ -77,16 +112,6 @@ class ArtifactFetcherTests extends AnyWordSpec with Matchers {
     "return None from env when env vars are not set" in {
       // JOERN_SBT_CREDENTIALS_HOSTNAME etc. are not expected to be set during unit tests
       Credentials.fromEnv() shouldBe None
-    }
-  }
-}
-
-object ArtifactFetcherTests {
-  private implicit val retryConfig: RetryConfig = NetworkRetryConfig
-
-  def artifactFetcherTest(test: Path => Unit): Unit = {
-    eventually[Unit, IOException] {
-      FileUtil.usingTemporaryDirectory("artifact-fetcher-test-")(test(_))
     }
   }
 }

@@ -1,6 +1,7 @@
 package io.joern.x2cpg.utils.dependency
 
-import io.joern.x2cpg.testfixtures.RetryableAssertion.{eventually, NetworkRetryConfig, RetryConfig}
+import io.joern.x2cpg.report.{Problem, ProblemSink}
+import io.joern.x2cpg.testfixtures.NetworkTest
 import io.joern.x2cpg.utils.dependency.DependencyResolverV2
 import io.shiftleft.utils.ProjectRoot
 import org.gradle.tooling.GradleConnectionException
@@ -8,22 +9,24 @@ import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
 
 import java.nio.file.{Path, Paths}
+import scala.jdk.CollectionConverters.*
 
 /** In-depth tests of the V2 dependency fetcher and source-dir override logic against the `gradle-test-project` fixture.
   * Each test fans the gradle init script out, parses the resulting depInfo JSONs, and asserts the source roots returned
   * for a given input path.
+  *
+  * Running Gradle needs the network (distribution, Kotlin plugin, `kotlin-stdlib`), which is rate limited and flaky on
+  * CI. So the tests replay the dependency info recorded from real Gradle runs, see [[RecordedGradleBuilds]]. Only the
+  * tests in the last section run Gradle for real, and are canceled if Gradle cannot do its job.
   */
 class DependencyResolverV2Tests extends AnyWordSpec with Matchers {
 
-  private implicit val retryConfig: RetryConfig = NetworkRetryConfig
-
-  /** Resolving the graph may download a Gradle distribution, which can fail transiently. The Gradle Tooling API reports
-    * such failures as a `GradleConnectionException`.
-    */
   private def graphFor(inputPath: Path) =
-    eventually[Option[DependencyGraph], GradleConnectionException] {
-      DependencyResolverV2.getDependencyGraph(inputPath)
-    }.getOrElse(fail(s"V2 dependency resolver returned no graph for $inputPath"))
+    RecordedGradleBuilds
+      .using {
+        DependencyResolverV2.getDependencyGraph(inputPath)
+      }
+      .getOrElse(fail(s"V2 dependency resolver returned no graph for $inputPath"))
 
   private def projectRoot(name: String): Path =
     Paths
@@ -96,7 +99,7 @@ class DependencyResolverV2Tests extends AnyWordSpec with Matchers {
 
     "fall back (return None) when invoked from `ghostModule`'s directory" in {
       val ghostDir = projectDir.resolve("ghostModule")
-      val result   = DependencyResolverV2.resolve(ghostDir.toString)
+      val result   = RecordedGradleBuilds.using(DependencyResolverV2.resolve(ghostDir.toString))
       // ghostModule is not part of the Gradle build, so the fetcher resolves a graph that
       // does not contain ghostModule, no source dir is contained within `ghostDir`, and the
       // helper returns None to trigger the frontend fallback.
@@ -105,7 +108,7 @@ class DependencyResolverV2Tests extends AnyWordSpec with Matchers {
 
     "fall back when invoked from `emptyModule` (no sources for the input path)" in {
       val emptyDir = projectDir.resolve("emptyModule")
-      val result   = DependencyResolverV2.resolve(emptyDir.toString)
+      val result   = RecordedGradleBuilds.using(DependencyResolverV2.resolve(emptyDir.toString))
       result shouldBe None
     }
 
@@ -363,5 +366,64 @@ class DependencyResolverV2Tests extends AnyWordSpec with Matchers {
       sources should contain(projectDir.resolve("proj-a/impl-a/src/main/kotlin"))
       sources should contain(projectDir.resolve("proj-b/impl-b/src/main/kotlin"))
     }
+  }
+
+  "V2 dependency resolver running the real Gradle" should {
+
+    /** Resolves the graph with Gradle. Cancels the test if Gradle reported problems, as these are caused by the
+      * environment (no network, rate limiting, ...) and not by the resolver. Failing to resolve something that Gradle
+      * could build is still caught by the assertions of the test.
+      */
+    def realGraphFor(inputPath: Path): DependencyGraph = {
+      val problems = new CollectingProblemSink
+      val graph    =
+        try {
+          DependencyResolverV2.getDependencyGraph(inputPath, problems = problems)
+        } catch {
+          // e.g. the Gradle distribution could not be downloaded
+          case ex: GradleConnectionException => cancel(s"Could not run Gradle for $inputPath: ${ex.getMessage}", ex)
+        }
+      val reported = problems.problems.asScala.toList
+      if (reported.nonEmpty) {
+        cancel(s"Gradle could not resolve $inputPath: ${reported.map(_.message).mkString("; ")}")
+      }
+      graph.getOrElse(fail(s"V2 dependency resolver returned no graph for $inputPath"))
+    }
+
+    "agree with the recording for the `gradle-test-project` (kotlin-jvm)" taggedAs NetworkTest in {
+      val projectDir = projectRoot("gradle-test-project")
+      val real       = realGraphFor(projectDir)
+      val recorded   = graphFor(projectDir)
+
+      real.nodes.keySet shouldBe recorded.nodes.keySet
+      real.nodes.foreach { case (name, node) =>
+        withClue(s"$name: ") {
+          node.sourcePaths shouldBe recorded.nodes(name).sourcePaths
+          node.sourceDependencies shouldBe recorded.nodes(name).sourceDependencies
+          node.artifactDependencies.map(d => (d.group, d.name, d.version)) shouldBe
+            recorded.nodes(name).artifactDependencies.map(d => (d.group, d.name, d.version))
+        }
+      }
+    }
+
+    "agree with the recording for the `gradle-kmp-test` (kotlin-multiplatform)" taggedAs NetworkTest in {
+      val projectDir = projectRoot("gradle-kmp-test")
+      val real       = realGraphFor(projectDir)
+      val recorded   = graphFor(projectDir)
+
+      real.nodes.keySet shouldBe recorded.nodes.keySet
+      real.nodes.foreach { case (name, node) =>
+        withClue(s"$name: ") {
+          node.sourcePaths shouldBe recorded.nodes(name).sourcePaths
+          node.sourceDependencies shouldBe recorded.nodes(name).sourceDependencies
+        }
+      }
+    }
+  }
+
+  private class CollectingProblemSink extends ProblemSink {
+    val problems: java.util.concurrent.ConcurrentLinkedQueue[Problem] = new java.util.concurrent.ConcurrentLinkedQueue()
+
+    override def record(problem: Problem): Unit = problems.add(problem)
   }
 }

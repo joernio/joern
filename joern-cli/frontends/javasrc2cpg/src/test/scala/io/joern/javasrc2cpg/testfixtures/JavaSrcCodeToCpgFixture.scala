@@ -23,9 +23,19 @@ trait JavaSrcFrontend extends LanguageFrontend {
   final override type ConfigType = Config
   override val fileSuffix: String = ".java"
 
-  def withRemoteInferenceJars(artifacts: HttpArtifact*): this.type = {
+  def withRemoteInferenceJars(artifacts: HttpArtifact*): this.type =
+    withInferenceJarsFrom(ArtifactFetcher.fetch, artifacts)
+
+  /** Like [[withRemoteInferenceJars]], but downloads through `fetcher`, e.g. one with a private cache directory. */
+  def withRemoteInferenceJars(fetcher: ArtifactFetcher)(artifacts: HttpArtifact*): this.type =
+    withInferenceJarsFrom(fetcher.fetch, artifacts)
+
+  private def withInferenceJarsFrom(
+    fetch: HttpArtifact => Option[JavaPath],
+    artifacts: Seq[HttpArtifact]
+  ): this.type = {
     artifacts.foreach { artifact =>
-      ArtifactFetcher.fetch(artifact).foreach { jarPath =>
+      fetch(artifact).foreach { jarPath =>
         val currentConfig = getConfig().getOrElse(JavaSrc2Cpg.DefaultConfig.withDelombokMode("no-delombok"))
         setConfig(currentConfig.withInferenceJarPaths(currentConfig.inferenceJarPaths + jarPath.toString))
       }
