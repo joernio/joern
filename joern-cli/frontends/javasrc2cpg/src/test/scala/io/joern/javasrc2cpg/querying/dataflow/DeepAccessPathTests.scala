@@ -26,7 +26,21 @@ class DeepAccessPathTests extends JavaSrcCode2CpgFixture(withOssDataflow = true)
 
       val source = cpg.call.name("getParameter")
       val sink   = cpg.call.name("exec").argument(1)
-      sink.reachableByFlows(source).size shouldBe 1
+      sink.reachableByFlows(source).map(flowToResultPairs).l shouldBe List(
+        List(
+          ("getParameter(\"cmd\")", Some(10)),
+          ("b.inner.val = req.getParameter(\"cmd\")", Some(10)),
+          ("b.getInner()", Some(11)),
+          ("getInner(this)", Some(5)),
+          ("return inner;", Some(5)),
+          ("RET", Some(5)),
+          ("b.getInner()", Some(11)),
+          ("getVal(this)", Some(6)),
+          ("return val;", Some(6)),
+          ("RET", Some(6)),
+          ("b.getInner().getVal()", Some(11))
+        )
+      )
     }
 
     "propagate out of a callee store into a field of a field" in {
@@ -45,7 +59,16 @@ class DeepAccessPathTests extends JavaSrcCode2CpgFixture(withOssDataflow = true)
 
       val source = cpg.call.name("getParameter")
       val sink   = cpg.call.name("exec").argument(1)
-      sink.reachableByFlows(source).size shouldBe 1
+      sink.reachableByFlows(source).map(flowToResultPairs).l shouldBe List(
+        List(
+          ("getParameter(\"cmd\")", Some(8)),
+          ("put(Task t, String s)", Some(5)),
+          ("t.c.v = s", Some(5)),
+          ("RET", Some(5)),
+          ("put(t, req.getParameter(\"cmd\"))", Some(8)),
+          ("Runtime.getRuntime().exec(t.c.v)", Some(9))
+        )
+      )
     }
   }
 }
