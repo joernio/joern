@@ -276,6 +276,7 @@ class PythonAstVisitor(
   ): NewNode = {
     val methodIdentifierNode =
       createIdentifierNode(name, Store, lineAndColOf(functionDef))
+    val defaultNodes                = convertDefaultExpressions(args)
     val suffix                      = redefinedSuffixFor(functionDef)
     val (methodNode, methodRefNode) = createMethodAndMethodRef(
       name,
@@ -293,7 +294,12 @@ class PythonAstVisitor(
     val wrappedMethodRefNode =
       wrapMethodRefWithDecorators(methodRefNode, decoratorList)
 
-    createAssignment(methodIdentifierNode, wrappedMethodRefNode, lineAndColOf(functionDef))
+    val assignmentNode = createAssignment(methodIdentifierNode, wrappedMethodRefNode, lineAndColOf(functionDef))
+    if (defaultNodes.nonEmpty) {
+      createBlock(defaultNodes ++ Iterable.single(assignmentNode), lineAndColOf(functionDef))
+    } else {
+      assignmentNode
+    }
   }
 
   def convert(functionDef: ast.FunctionDef): NewNode = {
@@ -332,6 +338,10 @@ class PythonAstVisitor(
       case name: ast.Name if name.id == "classmethod" => true
       case _                                          => false
     }
+  }
+
+  private def convertDefaultExpressions(parameters: ast.Arguments): Iterable[nodes.NewNode] = {
+    (parameters.defaults ++ parameters.kw_defaults.flatten).map(default => convert(default))
   }
 
   private def createParameterProcessingFunction(
@@ -1530,6 +1540,7 @@ class PythonAstVisitor(
     val lambdaNumberSuffix =
       if (lambdaCounter == 0) "" else lambdaCounter.toString
 
+    val defaultNodes       = convertDefaultExpressions(lambda.args)
     val name               = nextClosureName()
     val (_, methodRefNode) = createMethodAndMethodRef(
       name,
@@ -1542,7 +1553,11 @@ class PythonAstVisitor(
       ModifierTypes.LAMBDA :: Nil,
       reservedNames = scopeNames.namesInScope(lambda)
     )
-    methodRefNode
+    if (defaultNodes.nonEmpty) {
+      createBlock(defaultNodes ++ Iterable.single(methodRefNode), lineAndColOf(lambda))
+    } else {
+      methodRefNode
+    }
   }
 
   // TODO test
@@ -2165,30 +2180,87 @@ class PythonAstVisitor(
   def convert(parameters: ast.Arguments, startIndex: Int): Iterable[nodes.NewMethodParameterIn] = {
     val autoIncIndex = new AutoIncIndex(startIndex)
 
-    parameters.posonlyargs.map(convertPosOnlyArg(_, autoIncIndex)) ++
-      parameters.args.map(convertNormalArg(_, autoIncIndex)) ++
+    val positionalCount      = parameters.posonlyargs.size + parameters.args.size
+    val firstDefaultPosition = positionalCount - parameters.defaults.size
+
+    def positionalDefault(position: Int): Option[ast.iexpr] = {
+      val defaultIndex = position - firstDefaultPosition
+      if (defaultIndex >= 0) {
+        parameters.defaults.lift(defaultIndex)
+      } else {
+        None
+      }
+    }
+
+    parameters.posonlyargs.zipWithIndex.map { case (arg, position) =>
+      convertPosOnlyArg(arg, autoIncIndex, positionalDefault(position))
+    } ++
+      parameters.args.zipWithIndex.map { case (arg, position) =>
+        convertNormalArg(arg, autoIncIndex, positionalDefault(parameters.posonlyargs.size + position))
+      } ++
       parameters.vararg.map(convertVarArg(_, autoIncIndex)) ++
-      parameters.kwonlyargs.map(convertKeywordOnlyArg(_, autoIncIndex)) ++
+      parameters.kwonlyargs.zipWithIndex.map { case (arg, position) =>
+        convertKeywordOnlyArg(arg, autoIncIndex, parameters.kw_defaults.lift(position).flatten)
+      } ++
       parameters.kw_arg.map(convertKwArg(_, autoIncIndex))
+  }
+
+  private def parameterCode(arg: ast.Arg, default: Option[ast.iexpr]): String = {
+    default match {
+      case Some(defaultExpression) => arg.arg + "=" + nodeToCode.getCode(defaultExpression)
+      case None                    => arg.arg
+    }
   }
 
   // TODO for now the different arg convert functions are all the same but
   // will all be slightly different in the future when we can represent the
   // different types in the cpg.
-  private def convertPosOnlyArg(arg: ast.Arg, index: AutoIncIndex): nodes.NewMethodParameterIn = {
-    nodeBuilder.methodParameterNode(arg.arg, isVariadic = false, lineAndColOf(arg), index.getAndInc, arg.annotation)
+  private def convertPosOnlyArg(
+    arg: ast.Arg,
+    index: AutoIncIndex,
+    default: Option[ast.iexpr]
+  ): nodes.NewMethodParameterIn = {
+    nodeBuilder.methodParameterNode(
+      arg.arg,
+      isVariadic = false,
+      lineAndColOf(arg),
+      index.getAndInc,
+      arg.annotation,
+      Some(parameterCode(arg, default))
+    )
   }
 
-  private def convertNormalArg(arg: ast.Arg, index: AutoIncIndex): nodes.NewMethodParameterIn = {
-    nodeBuilder.methodParameterNode(arg.arg, isVariadic = false, lineAndColOf(arg), index.getAndInc, arg.annotation)
+  private def convertNormalArg(
+    arg: ast.Arg,
+    index: AutoIncIndex,
+    default: Option[ast.iexpr]
+  ): nodes.NewMethodParameterIn = {
+    nodeBuilder.methodParameterNode(
+      arg.arg,
+      isVariadic = false,
+      lineAndColOf(arg),
+      index.getAndInc,
+      arg.annotation,
+      Some(parameterCode(arg, default))
+    )
   }
 
   private def convertVarArg(arg: ast.Arg, index: AutoIncIndex): nodes.NewMethodParameterIn = {
     nodeBuilder.methodParameterNode(arg.arg, isVariadic = true, lineAndColOf(arg), index.getAndInc)
   }
 
-  private def convertKeywordOnlyArg(arg: ast.Arg, index: AutoIncIndex): nodes.NewMethodParameterIn = {
-    nodeBuilder.methodParameterNode(arg.arg, isVariadic = false, lineAndColOf(arg), index.getAndInc)
+  private def convertKeywordOnlyArg(
+    arg: ast.Arg,
+    index: AutoIncIndex,
+    default: Option[ast.iexpr]
+  ): nodes.NewMethodParameterIn = {
+    nodeBuilder.methodParameterNode(
+      arg.arg,
+      isVariadic = false,
+      lineAndColOf(arg),
+      index.getAndInc,
+      code = Some(parameterCode(arg, default))
+    )
   }
 
   private def convertKwArg(arg: ast.Arg, index: AutoIncIndex): nodes.NewMethodParameterIn = {

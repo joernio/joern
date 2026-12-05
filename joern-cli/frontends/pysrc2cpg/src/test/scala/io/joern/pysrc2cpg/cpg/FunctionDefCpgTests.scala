@@ -214,6 +214,97 @@ class FunctionDefCpgTests extends PySrc2CpgFixture with Matchers {
     }
   }
 
+  "function with default argument expressions" should {
+    val cpg = code(
+      """def get_user():
+        |  return "u"
+        |
+        |def helper():
+        |  return 1
+        |
+        |def f(user=get_user()):
+        |  return user
+        |
+        |def g(*, a=helper()):
+        |  return a
+        |
+        |def k(b=lambda: helper()):
+        |  return b
+        |
+        |class C:
+        |  def __init__(self, host=helper()):
+        |    self.host = host
+        |""".stripMargin,
+      "test.py"
+    )
+
+    "convert positional and keyword-only defaults in the enclosing scopes" in {
+      val defaultCalls = cpg.call
+        .name("get_user|helper")
+        .map(call => (call.code, call.lineNumber, call.method.fullName))
+        .l
+
+      defaultCalls should contain(("get_user()", Some(7), "test.py:<module>"))
+      defaultCalls should contain(("helper()", Some(10), "test.py:<module>"))
+      defaultCalls should contain(("helper()", Some(17), "test.py:<module>.C.<body>"))
+
+      val defaultIdentifiers = cpg.identifier
+        .name("get_user|helper")
+        .map(identifier => (identifier.name, identifier.lineNumber, identifier.method.fullName))
+        .l
+
+      defaultIdentifiers should contain(("get_user", Some(7), "test.py:<module>"))
+      defaultIdentifiers should contain(("helper", Some(10), "test.py:<module>"))
+      defaultIdentifiers should contain(("helper", Some(17), "test.py:<module>.C.<body>"))
+    }
+
+    "convert a lambda default and its body" in {
+      inside(cpg.method.filter(_.name.startsWith("<lambda>")).l) { case List(lambdaMethod) =>
+        lambdaMethod.lineNumber shouldBe Some(13)
+        inside(lambdaMethod.call.name("helper").l) { case List(call) =>
+          call.code shouldBe "helper()"
+          call.lineNumber shouldBe Some(13)
+        }
+      }
+    }
+
+    "include default expressions in parameter code" in {
+      cpg.method.name("f").parameter.name("user").code.head shouldBe "user=get_user()"
+      cpg.method.name("g").parameter.name("a").code.head shouldBe "a=helper()"
+      cpg.method.name("k").parameter.name("b").code.head shouldBe "b=lambda: helper()"
+      cpg.method.name("__init__").parameter.name("host").code.head shouldBe "host=helper()"
+    }
+
+    "keep parameter code without defaults unchanged" in {
+      cpg.method.name("__init__").parameter.name("self").code.head shouldBe "self"
+    }
+  }
+
+  "lambda with default argument expressions" should {
+    val cpg = code(
+      """def helper():
+        |  return 1
+        |
+        |cb = lambda inner=helper(): inner
+        |""".stripMargin,
+      "test.py"
+    )
+
+    "convert the default in the enclosing module method" in {
+      inside(cpg.call.name("helper").l) { case List(call) =>
+        call.code shouldBe "helper()"
+        call.lineNumber shouldBe Some(4)
+        call.method.fullName shouldBe "test.py:<module>"
+      }
+    }
+
+    "include the default in the lambda parameter code" in {
+      inside(cpg.method.filter(_.name.startsWith("<lambda>")).l) { case List(lambdaMethod) =>
+        lambdaMethod.parameter.name("inner").code.head shouldBe "inner=helper()"
+      }
+    }
+  }
+
   "module function" should {
     val cpg = code("""
         |""".stripMargin)
