@@ -299,8 +299,8 @@ class RubyJsonToNodeCreator(
 
     val block = Block(parameters, body)(body.span.spanStart(obj.toTextSpan.text))
     visit(obj(ParserKeys.CallName)) match {
-      case classNew: ObjectInstantiation if classNew.span.text == "Class.new" =>
-        AnonymousClassDeclaration(freshClassName(obj.toTextSpan), None, block.toStatementList)(obj.toTextSpan)
+      case anonymousClass: AnonymousClassDeclaration =>
+        anonymousClass.copy(body = block.toStatementList)(obj.toTextSpan)
       case objNew: ObjectInstantiation                          => objNew.withBlock(block)
       case lambda: SimpleIdentifier if lambda.text == "lambda"  => ProcOrLambdaExpr(block)(obj.toTextSpan)
       case ident: SimpleIdentifier if ident.span.text == "loop" =>
@@ -786,9 +786,22 @@ class RubyJsonToNodeCreator(
 
   private def visitObjectInstantiation(obj: Obj): RubyExpression = {
     // The receiver is the target with the JSON parser
-    val receiver  = visit(obj(ParserKeys.Receiver))
-    val arguments = obj.visitArray(ParserKeys.Arguments)
-    SimpleObjectInstantiation(receiver, arguments)(obj.toTextSpan)
+    val receiver      = visit(obj(ParserKeys.Receiver))
+    val arguments     = obj.visitArray(ParserKeys.Arguments)
+    val instantiation = SimpleObjectInstantiation(receiver, arguments)(obj.toTextSpan)
+    if (isClassNewInstantiation(instantiation)) {
+      AnonymousClassDeclaration(
+        freshClassName(obj.toTextSpan),
+        arguments.headOption,
+        StatementList(Nil)(obj.toTextSpan)
+      )(obj.toTextSpan)
+    } else {
+      instantiation
+    }
+  }
+
+  private def isClassNewInstantiation(instantiation: ObjectInstantiation): Boolean = {
+    instantiation.target.span.text == "Class" && instantiation.arguments.size <= 1
   }
 
   private def visitOperatorAssign(obj: Obj): RubyExpression = {
