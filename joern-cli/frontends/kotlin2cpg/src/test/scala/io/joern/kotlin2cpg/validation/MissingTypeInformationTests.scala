@@ -59,7 +59,9 @@ class MissingTypeInformationTests extends KotlinCode2CpgFixture(withOssDataflow 
         |""".stripMargin)
 
     "contain METHODs node for the constructors with the METHOD_FULL_NAMEs set" in {
-      val List(m1: Method, m2: Method) = cpg.method.nameExact("<init>").l
+      val List(m1: Method) = cpg.typeDecl.fullNameExact("com.insecureshop.CartAdapter").method.nameExact("<init>").l
+      val List(m2: Method) =
+        cpg.typeDecl.fullNameExact("com.insecureshop.CartAdapter$CartViewHolder").method.nameExact("<init>").l
       m1.fullName shouldBe "com.insecureshop.CartAdapter.<init>:void()"
       m2.fullName shouldBe s"com.insecureshop.CartAdapter$$CartViewHolder.<init>:${Defines.UnresolvedSignature}(1)"
     }

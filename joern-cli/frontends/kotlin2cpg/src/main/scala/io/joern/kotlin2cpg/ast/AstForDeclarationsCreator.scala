@@ -123,6 +123,29 @@ trait AstForDeclarationsCreator(implicit withSchemaValidation: ValidationMode) {
       astForParameter(p, idx)
     }
 
+    val superCtorCallAsts = ktClass.getSuperTypeListEntries.asScala.toList.collect {
+      case superTypeCallEntry: KtSuperTypeCallEntry =>
+        val (superCtorFullName, superCtorSignature) =
+          calleeFullnameAndSignature(
+            superTypeCallEntry.getCalleeExpression,
+            Defines.UnresolvedNamespace,
+            s"${Defines.UnresolvedSignature}(${superTypeCallEntry.getValueArguments.size()})"
+          )
+        val superCtorCallNode = callNode(
+          superTypeCallEntry,
+          code(superTypeCallEntry),
+          Defines.ConstructorMethodName,
+          superCtorFullName,
+          DispatchTypes.STATIC_DISPATCH,
+          Some(superCtorSignature),
+          Some(TypeConstants.Void)
+        )
+        val thisIdentifier =
+          identifierNode(superTypeCallEntry, Constants.ThisName, Constants.ThisName, classFullName, Seq(classFullName))
+        val thisAst = astWithRefEdgeMaybe(Constants.ThisName, thisIdentifier)
+        callAst(superCtorCallNode, astsForKtCallExpressionArguments(superTypeCallEntry), Some(thisAst))
+    }
+
     val memberSetCalls = constructorParams.collect {
       case ctorParam if ctorParam.hasValOrVar =>
         memberSetCallAst(ctorParam, classFullName)
@@ -166,7 +189,7 @@ trait AstForDeclarationsCreator(implicit withSchemaValidation: ValidationMode) {
       constructorParamsAsts,
       blockAst(
         blockNode(ktClass, "", TypeConstants.Void),
-        memberSetCalls ++ memberInitializerSetCalls ++ anonymousInitAsts
+        superCtorCallAsts ++ memberSetCalls ++ memberInitializerSetCalls ++ anonymousInitAsts
       ),
       constructorMethodReturn,
       Seq(modifierNode(primaryCtor, ModifierTypes.CONSTRUCTOR))
