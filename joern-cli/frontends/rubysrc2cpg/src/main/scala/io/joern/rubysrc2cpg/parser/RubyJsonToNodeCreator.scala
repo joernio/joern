@@ -300,7 +300,8 @@ class RubyJsonToNodeCreator(
     val block = Block(parameters, body)(body.span.spanStart(obj.toTextSpan.text))
     visit(obj(ParserKeys.CallName)) match {
       case anonymousClass: AnonymousClassDeclaration =>
-        anonymousClass.copy(body = block.toStatementList)(obj.toTextSpan)
+        val (classBody, _) = createClassBodyAndFields(obj)
+        anonymousClass.copy(body = classBody)(obj.toTextSpan)
       case objNew: ObjectInstantiation                          => objNew.withBlock(block)
       case lambda: SimpleIdentifier if lambda.text == "lambda"  => ProcOrLambdaExpr(block)(obj.toTextSpan)
       case ident: SimpleIdentifier if ident.span.text == "loop" =>

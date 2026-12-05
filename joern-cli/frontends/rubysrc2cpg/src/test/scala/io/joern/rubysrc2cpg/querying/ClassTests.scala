@@ -366,13 +366,10 @@ class ClassTests extends RubyCode2CpgFixture {
       inside(cpg.typeDecl.nameExact(s"Test0.rb:$Main.<anon-class-0>").l) { case anonClass :: Nil =>
         anonClass.name shouldBe s"Test0.rb:$Main.<anon-class-0>"
         anonClass.fullName shouldBe s"Test0.rb:$Main.<anon-class-0>"
-        inside(anonClass.method.l) { case hello :: defaultConstructor :: Nil =>
-          defaultConstructor.name shouldBe RubyDefines.Initialize
-          defaultConstructor.fullName shouldBe s"Test0.rb:$Main.<anon-class-0>.${RubyDefines.Initialize}"
-
-          hello.name shouldBe "hello"
-          hello.fullName shouldBe s"Test0.rb:$Main.<anon-class-0>.hello"
-        }
+        anonClass.method.name.sorted.l shouldBe List(RubyDefines.TypeDeclBody, "hello", RubyDefines.Initialize)
+        anonClass.method.nameExact(RubyDefines.Initialize).fullName.l shouldBe
+          List(s"Test0.rb:$Main.<anon-class-0>.${RubyDefines.Initialize}")
+        anonClass.method.nameExact("hello").fullName.l shouldBe List(s"Test0.rb:$Main.<anon-class-0>.hello")
       }
     }
 
@@ -412,6 +409,22 @@ class ClassTests extends RubyCode2CpgFixture {
         anonClass.fullName shouldBe s"Test0.rb:$Main.<anon-class-0>"
         anonClass.inheritsFromTypeFullName shouldBe List("StandardError")
       }
+    }
+
+    "place statements of a `Class.new(Parent)` block body inside a `<body>` method" in {
+      val cpg = code("""
+          |klass = Class.new(ApplicationRecord) do |c|
+          |  c.table_name = 'statuses'
+          |  def foo; end
+          |end
+          |""".stripMargin)
+
+      val anonClassName = s"Test0.rb:$Main.<anon-class-0>"
+      inside(cpg.assignment.codeExact("c.table_name = 'statuses'").l) { case assignment :: Nil =>
+        assignment.method.fullName shouldBe s"$anonClassName.<body>"
+      }
+      cpg.method.fullNameExact(s"$anonClassName.foo").size shouldBe 1
+      cpg.assignment.filter(_.method == null).size shouldBe 0
     }
 
     "generate a type decl for `Class.new` without a block" in {
@@ -1256,24 +1269,19 @@ class ClassTests extends RubyCode2CpgFixture {
       inside(cpg.typeDecl.name(".*<anon-class-0>").l) { case outerAnonClass :: nestedAnonClass :: Nil =>
         outerAnonClass.name shouldBe s"Test0.rb:$Main.<anon-class-0>"
         outerAnonClass.fullName shouldBe s"Test0.rb:$Main.<anon-class-0>"
-        inside(outerAnonClass.method.l) { case hello :: defaultConstructor :: Nil =>
-          defaultConstructor.name shouldBe RubyDefines.Initialize
-          defaultConstructor.fullName shouldBe s"Test0.rb:$Main.<anon-class-0>.${RubyDefines.Initialize}"
-
-          hello.name shouldBe "hello"
-          hello.fullName shouldBe s"Test0.rb:$Main.<anon-class-0>.hello"
-        }
+        outerAnonClass.method.name.sorted.l shouldBe List(RubyDefines.TypeDeclBody, "hello", RubyDefines.Initialize)
+        outerAnonClass.method.nameExact(RubyDefines.Initialize).fullName.l shouldBe
+          List(s"Test0.rb:$Main.<anon-class-0>.${RubyDefines.Initialize}")
+        outerAnonClass.method.nameExact("hello").fullName.l shouldBe List(s"Test0.rb:$Main.<anon-class-0>.hello")
 
         nestedAnonClass.name shouldBe s"Test0.rb:$Main.Foo.<body>.<anon-class-0>"
         nestedAnonClass.fullName shouldBe s"Test0.rb:$Main.Foo.<body>.<anon-class-0>"
 
-        inside(nestedAnonClass.method.l) { case hello :: defaultConstructor :: Nil =>
-          defaultConstructor.name shouldBe RubyDefines.Initialize
-          defaultConstructor.fullName shouldBe s"Test0.rb:$Main.Foo.<body>.<anon-class-0>.${RubyDefines.Initialize}"
-
-          hello.name shouldBe "hello"
-          hello.fullName shouldBe s"Test0.rb:$Main.Foo.<body>.<anon-class-0>.hello"
-        }
+        nestedAnonClass.method.name.sorted.l shouldBe List(RubyDefines.TypeDeclBody, "hello", RubyDefines.Initialize)
+        nestedAnonClass.method.nameExact(RubyDefines.Initialize).fullName.l shouldBe
+          List(s"Test0.rb:$Main.Foo.<body>.<anon-class-0>.${RubyDefines.Initialize}")
+        nestedAnonClass.method.nameExact("hello").fullName.l shouldBe
+          List(s"Test0.rb:$Main.Foo.<body>.<anon-class-0>.hello")
 
       }
     }
