@@ -71,6 +71,7 @@ trait AstForExpressionsCreator(implicit withSchemaValidation: ValidationMode) { 
     val dispatchType = invokeExpr match {
       case _ if callee.isConstructor => DispatchTypes.STATIC_DISPATCH
       case _: DynamicInvokeExpr      => DispatchTypes.DYNAMIC_DISPATCH
+      case _: SpecialInvokeExpr      => DispatchTypes.STATIC_DISPATCH
       case _: InstanceInvokeExpr     => DispatchTypes.DYNAMIC_DISPATCH
       case _                         => DispatchTypes.STATIC_DISPATCH
     }
