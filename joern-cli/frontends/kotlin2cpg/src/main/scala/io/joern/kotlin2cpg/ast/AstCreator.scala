@@ -570,7 +570,7 @@ class AstCreator(
     val calledFuncDesc = bindingUtils.getCalledFunctionDesc(callExpr.getCalleeExpression)
 
     withIndex(callExpr.getValueArguments.asScala.toSeq) { case (arg, idx) =>
-      val argumentNameMaybe = Option(arg.getArgumentName).map(_.getAsName.toString)
+      val argumentNameMaybe = Option(arg.getArgumentName).map(_.getReferenceExpression.getText)
       val argumentTypeMaybe = calledFuncDesc
         .flatMap { funcDesc =>
           val params = funcDesc.getValueParameters.asScala.toList
