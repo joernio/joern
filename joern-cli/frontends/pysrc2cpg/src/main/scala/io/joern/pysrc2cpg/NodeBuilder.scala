@@ -146,12 +146,13 @@ class NodeBuilder(diffGraph: DiffGraphBuilder) {
     isVariadic: Boolean,
     lineAndColumn: LineAndColumn,
     index: Int,
-    typeHint: Option[ast.iexpr] = None
+    typeHint: Option[ast.iexpr] = None,
+    code: Option[String] = None
   ): nodes.NewMethodParameterIn = {
     val methodParameterNode = nodes
       .NewMethodParameterIn()
       .name(name)
-      .code(name)
+      .code(code.getOrElse(name))
       .evaluationStrategy(EvaluationStrategies.BY_SHARING)
       .typeFullName(extractTypesFromHint(typeHint).getOrElse(Constants.ANY))
       .index(index)
