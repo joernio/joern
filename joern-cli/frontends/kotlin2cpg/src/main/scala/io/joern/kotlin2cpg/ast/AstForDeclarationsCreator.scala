@@ -226,7 +226,13 @@ trait AstForDeclarationsCreator(implicit withSchemaValidation: ValidationMode) {
     val methodAsts = classFunctions.toSeq.map { classFn =>
       astForMethod(classFn, withVirtualModifier = true)
     }
-    val bindingsInfo = methodAsts.flatMap(_.root.collectAll[NewMethod]).map { _methodNode =>
+    val accessorMethodAsts =
+      classDeclarations.toSeq.collect { case property: KtProperty => property }.flatMap { property =>
+        property.getAccessors.asScala.toSeq
+          .flatMap(accessor => astForPropertyAccessor(accessor, Some(classFullName), withVirtualModifier = true))
+      }
+    val methodAndAccessorAsts = methodAsts ++ accessorMethodAsts
+    val bindingsInfo          = methodAndAccessorAsts.flatMap(_.root.collectAll[NewMethod]).map { _methodNode =>
       val node = bindingNode(_methodNode.name, _methodNode.signature, _methodNode.fullName)
       BindingInfo(node, List((typeDecl, node, EdgeTypes.BINDS), (node, _methodNode, EdgeTypes.REF)))
     }
@@ -240,8 +246,9 @@ trait AstForDeclarationsCreator(implicit withSchemaValidation: ValidationMode) {
     }
 
     val companionObjectAsts = ktClass.getCompanionObjects.asScala.map(astForClassOrObject(_, None))
-    val children = methodAsts ++ List(constructorAst) ++ membersFromPrimaryCtorAsts ++ secondaryConstructorAsts ++
-      _componentNMethodAsts.toList ++ memberAsts ++ annotationAsts ++ modifiers ++ innerTypeDeclAsts ++ companionObjectAsts
+    val children            =
+      methodAndAccessorAsts ++ List(constructorAst) ++ membersFromPrimaryCtorAsts ++ secondaryConstructorAsts ++
+        _componentNMethodAsts.toList ++ memberAsts ++ annotationAsts ++ modifiers ++ innerTypeDeclAsts ++ companionObjectAsts
     val ast = Ast(typeDecl).withChildren(children)
 
     (List(ctorBindingInfo) ++ bindingsInfo ++ componentNBindingsInfo).foreach(bindingInfoQueue.prepend)
@@ -704,8 +711,9 @@ trait AstForDeclarationsCreator(implicit withSchemaValidation: ValidationMode) {
   }
 
   def astsForProperty(expr: KtProperty, annotations: Seq[KtAnnotationEntry] = Seq()): Seq[Ast] = {
-    val explicitTypeName = Option(expr.getTypeReference).map(_.getText).getOrElse(TypeConstants.Any)
-    val elem             = expr.getIdentifyingElement
+    val explicitTypeName   = Option(expr.getTypeReference).map(_.getText).getOrElse(TypeConstants.Any)
+    val elem               = expr.getIdentifyingElement
+    val accessorMethodAsts = expr.getAccessors.asScala.toSeq.flatMap(accessor => astForPropertyAccessor(accessor))
 
     val hasRHSCtorCall =
       Option(expr.getDelegateExpressionOrInitializer).flatMap(typeInfoProvider.isConstructorCall).getOrElse(false)
@@ -773,7 +781,7 @@ trait AstForDeclarationsCreator(implicit withSchemaValidation: ValidationMode) {
       val initAst =
         callAst(initCallNode, argAsts, Option(initReceiverAst))
           .withChildren(annotations.map(astForAnnotationEntry))
-      Seq(localAst, assignmentCallAst, initAst)
+      Seq(localAst, assignmentCallAst, initAst) ++ accessorMethodAsts
     } else if (hasRHSObjectLiteral) {
       val typedExpr = expr.getDelegateExpressionOrInitializer.asInstanceOf[KtObjectLiteralExpression]
       val parentFn  = KtPsiUtil.getTopmostParentOfTypes(expr, classOf[KtNamedFunction])
@@ -817,7 +825,7 @@ trait AstForDeclarationsCreator(implicit withSchemaValidation: ValidationMode) {
       val initAst =
         callAst(initCallNode, Seq(), Option(initReceiverAst))
           .withChildren(annotations.map(astForAnnotationEntry))
-      Seq(typeDeclAst, localAst, assignmentCallAst, initAst)
+      Seq(typeDeclAst, localAst, assignmentCallAst, initAst) ++ accessorMethodAsts
     } else {
       val typeFullName = bindingUtils
         .getVariableDesc(expr)
@@ -837,9 +845,9 @@ trait AstForDeclarationsCreator(implicit withSchemaValidation: ValidationMode) {
         val call           =
           callAst(assignmentNode, identifierAst :: rhsAsts.lastOption.toList)
             .withChildren(annotations.map(astForAnnotationEntry))
-        Seq(localAst) ++ rhsAsts.dropRight(1) ++ Seq(call)
+        Seq(localAst) ++ rhsAsts.dropRight(1) ++ Seq(call) ++ accessorMethodAsts
       } else {
-        Seq(localAst)
+        Seq(localAst) ++ accessorMethodAsts
       }
     }
   }
