@@ -8,6 +8,8 @@ import org.jetbrains.kotlin.descriptors.{
   ConstructorDescriptor,
   DeclarationDescriptor,
   FunctionDescriptor,
+  PropertyAccessorDescriptor,
+  PropertyDescriptor,
   TypeAliasDescriptor,
   VariableDescriptor
 }
@@ -23,6 +25,7 @@ import org.jetbrains.kotlin.psi.{
   KtNamedFunction,
   KtParameter,
   KtProperty,
+  KtPropertyAccessor,
   KtReferenceExpression,
   KtTypeAlias,
   KtTypeReference
@@ -46,6 +49,20 @@ class BindingContextUtils(val bindingContext: BindingContext) {
 
   def getFunctionDesc(functionLiteralAst: KtFunctionLiteral): FunctionDescriptor = {
     bindingContext.get(BindingContext.FUNCTION, functionLiteralAst)
+  }
+
+  def getPropertyAccessorDesc(accessorAst: KtPropertyAccessor): Option[PropertyAccessorDescriptor] = {
+    Option(bindingContext.get(BindingContext.PROPERTY_ACCESSOR, accessorAst)).orElse {
+      getVariableDesc(accessorAst.getProperty)
+        .collect { case propertyDesc: PropertyDescriptor =>
+          if (accessorAst.isGetter) {
+            propertyDesc.getGetter
+          } else {
+            propertyDesc.getSetter
+          }
+        }
+        .flatMap(Option(_))
+    }
   }
 
   def getConstructorDesc(constructorAst: KtConstructor[?]): ConstructorDescriptor = {

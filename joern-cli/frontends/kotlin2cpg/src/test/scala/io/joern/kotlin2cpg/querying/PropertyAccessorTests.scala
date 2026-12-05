@@ -25,6 +25,10 @@ class PropertyAccessorTests extends KotlinCode2CpgFixture(withOssDataflow = fals
         |""".stripMargin)
 
     "contain getter and setter METHOD nodes" in {
+      val typeDeclMethodNames = cpg.typeDecl.fullNameExact("com.ex.Props").method.name.toSet
+      typeDeclMethodNames.contains("getX") shouldBe true
+      typeDeclMethodNames.contains("setY") shouldBe true
+
       val List(getter) = cpg.method.nameExact("getX").l
       getter.fullName shouldBe "com.ex.Props.getX:int()"
       getter.signature shouldBe "int()"
@@ -53,6 +57,27 @@ class PropertyAccessorTests extends KotlinCode2CpgFixture(withOssDataflow = fals
       val List(annotation) = param.astChildren.collect { case node: Annotation => node }.l
       annotation.name shouldBe "Marker"
       annotation.fullName shouldBe "com.ex.Marker"
+    }
+  }
+
+  "CPG for a package-level property accessor with a body" should {
+    val cpg = code("""
+        |package com.ex
+        |
+        |val x: Int
+        |    get() = hidden()
+        |
+        |fun hidden(): Int = 1
+        |""".stripMargin)
+
+    "contain a getter METHOD node with the accessor body" in {
+      val List(getter) = cpg.method.nameExact("getX").l
+      getter.fullName shouldBe "com.ex.getX:int()"
+      getter.signature shouldBe "int()"
+      getter.lineNumber shouldBe Some(5)
+
+      val List(hiddenCall) = getter.call.nameExact("hidden").l
+      hiddenCall.code shouldBe "hidden()"
     }
   }
 }
