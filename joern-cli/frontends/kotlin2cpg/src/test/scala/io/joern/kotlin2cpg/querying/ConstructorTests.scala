@@ -241,6 +241,7 @@ class ConstructorTests extends KotlinCode2CpgFixture(withOssDataflow = false) {
       superCtorCall.signature shouldBe "void(java.lang.String)"
       superCtorCall.dispatchType shouldBe DispatchTypes.STATIC_DISPATCH
       superCtorCall.lineNumber shouldBe Some(7)
+      superCtorCall.columnNumber shouldBe Some(17)
 
       val List(receiver: Identifier, message: Literal) = superCtorCall.argument.l: @unchecked
       receiver.name shouldBe "this"
@@ -257,6 +258,7 @@ class ConstructorTests extends KotlinCode2CpgFixture(withOssDataflow = false) {
       superCtorCall.signature shouldBe "void(int)"
       superCtorCall.dispatchType shouldBe DispatchTypes.STATIC_DISPATCH
       superCtorCall.lineNumber shouldBe Some(9)
+      superCtorCall.columnNumber shouldBe Some(12)
 
       val List(receiver: Identifier, computeCall: Call) = superCtorCall.argument.l: @unchecked
       receiver.name shouldBe "this"

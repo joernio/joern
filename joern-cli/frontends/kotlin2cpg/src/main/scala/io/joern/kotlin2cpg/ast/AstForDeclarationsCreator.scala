@@ -143,11 +143,7 @@ trait AstForDeclarationsCreator(implicit withSchemaValidation: ValidationMode) {
         val thisIdentifier =
           identifierNode(superTypeCallEntry, Constants.ThisName, Constants.ThisName, classFullName, Seq(classFullName))
         val thisAst = astWithRefEdgeMaybe(Constants.ThisName, thisIdentifier)
-        callAst(
-          superCtorCallNode,
-          astsForKtCallExpressionArguments(superTypeCallEntry),
-          Some(thisAst)
-        )
+        callAst(superCtorCallNode, astsForKtCallExpressionArguments(superTypeCallEntry), Some(thisAst))
     }
 
     val memberSetCalls = constructorParams.collect {
