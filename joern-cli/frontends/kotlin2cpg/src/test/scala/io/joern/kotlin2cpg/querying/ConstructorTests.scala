@@ -3,7 +3,7 @@ package io.joern.kotlin2cpg.querying
 import io.joern.kotlin2cpg.testfixtures.KotlinCode2CpgFixture
 import io.joern.x2cpg.Defines
 import io.shiftleft.codepropertygraph.generated.{DispatchTypes, Operators}
-import io.shiftleft.codepropertygraph.generated.nodes.{Call, FieldIdentifier, Identifier, MethodParameterIn}
+import io.shiftleft.codepropertygraph.generated.nodes.{Call, FieldIdentifier, Identifier, Literal, MethodParameterIn}
 import io.shiftleft.semanticcpg.language.*
 
 class ConstructorTests extends KotlinCode2CpgFixture(withOssDataflow = false) {
@@ -216,6 +216,54 @@ class ConstructorTests extends KotlinCode2CpgFixture(withOssDataflow = false) {
       mThisParam.referencingIdentifiers.id.l.contains(thisIdentifier.id) shouldBe true
       relevantFieldIdentifier.code shouldBe "bar"
       relevantFieldIdentifier.argumentIndex shouldBe 2
+    }
+  }
+
+  "CPG for class declarations with superclass constructor calls" should {
+    val cpg = code("""|package com.ex
+        |
+        |open class Base(val x: Int)
+        |
+        |fun compute(): Int = 42
+        |
+        |class NotFound : RuntimeException("not found")
+        |
+        |class Sub : Base(compute())
+        |""".stripMargin)
+
+    "should contain a call to the Java superclass constructor with its argument" in {
+      val List(initMethod) =
+        cpg.typeDecl.fullNameExact("com.ex.NotFound").method.nameExact(Defines.ConstructorMethodName).l
+      val List(superCtorCall) =
+        initMethod.call.methodFullNameExact("java.lang.RuntimeException.<init>:void(java.lang.String)").l
+
+      superCtorCall.name shouldBe Defines.ConstructorMethodName
+      superCtorCall.signature shouldBe "void(java.lang.String)"
+      superCtorCall.dispatchType shouldBe DispatchTypes.STATIC_DISPATCH
+      superCtorCall.lineNumber shouldBe Some(7)
+
+      val List(receiver: Identifier, message: Literal) = superCtorCall.argument.l: @unchecked
+      receiver.name shouldBe "this"
+      receiver.argumentIndex shouldBe 0
+      message.code shouldBe "\"not found\""
+      message.argumentIndex shouldBe 1
+    }
+
+    "should contain a call to the user-defined superclass constructor with its argument expression" in {
+      val List(initMethod) = cpg.typeDecl.fullNameExact("com.ex.Sub").method.nameExact(Defines.ConstructorMethodName).l
+      val List(superCtorCall) = initMethod.call.methodFullNameExact("com.ex.Base.<init>:void(int)").l
+
+      superCtorCall.name shouldBe Defines.ConstructorMethodName
+      superCtorCall.signature shouldBe "void(int)"
+      superCtorCall.dispatchType shouldBe DispatchTypes.STATIC_DISPATCH
+      superCtorCall.lineNumber shouldBe Some(9)
+
+      val List(receiver: Identifier, computeCall: Call) = superCtorCall.argument.l: @unchecked
+      receiver.name shouldBe "this"
+      receiver.argumentIndex shouldBe 0
+      computeCall.code shouldBe "compute()"
+      computeCall.lineNumber shouldBe Some(9)
+      computeCall.argumentIndex shouldBe 1
     }
   }
 }
