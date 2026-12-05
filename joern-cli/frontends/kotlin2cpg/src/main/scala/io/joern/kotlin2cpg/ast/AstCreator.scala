@@ -566,11 +566,11 @@ class AstCreator(
     exprTypeFullName(receiver).orElse(importedName).getOrElse(Defines.UnresolvedNamespace)
   }
 
-  protected def astsForKtCallExpressionArguments(callExpr: KtCallExpression): List[Ast] = {
+  protected def astsForKtCallExpressionArguments(callExpr: KtCallElement): List[Ast] = {
     val calledFuncDesc = bindingUtils.getCalledFunctionDesc(callExpr.getCalleeExpression)
 
     withIndex(callExpr.getValueArguments.asScala.toSeq) { case (arg, idx) =>
-      val argumentNameMaybe = Option(arg.getArgumentName).map(_.getText)
+      val argumentNameMaybe = Option(arg.getArgumentName).map(_.getAsName.toString)
       val argumentTypeMaybe = calledFuncDesc
         .flatMap { funcDesc =>
           val params = funcDesc.getValueParameters.asScala.toList
