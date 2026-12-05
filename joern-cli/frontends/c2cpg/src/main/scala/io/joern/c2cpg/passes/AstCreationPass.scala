@@ -10,10 +10,14 @@ import io.joern.c2cpg.parser.HeaderFileFinder
 import io.joern.c2cpg.parser.JSONCompilationDatabaseParser
 import io.joern.c2cpg.parser.JSONCompilationDatabaseParser.CompilationDatabase
 import io.joern.x2cpg.SourceFiles
+import io.joern.x2cpg.Defines as X2CpgDefines
 import io.joern.x2cpg.report.{Category, Problem, ScanReport, Severity}
 import io.joern.x2cpg.utils.TimeUtils
 import io.shiftleft.codepropertygraph.generated.Cpg
+import io.shiftleft.codepropertygraph.generated.EdgeTypes
+import io.shiftleft.codepropertygraph.generated.nodes.{AbstractNode, NewTag, NewTypeDecl}
 import io.shiftleft.passes.ForkJoinParallelCpgPassWithAccumulator
+import io.shiftleft.semanticcpg.language.*
 import org.apache.commons.lang3.StringUtils
 import org.eclipse.cdt.core.dom.ast.gnu.cpp.GPPLanguage
 import org.eclipse.cdt.core.model.ILanguage
@@ -42,6 +46,11 @@ object AstCreationPass {
 
     def registerMethodDefinition(fullName: String): Unit = methodDefinitions.add(fullName)
 
+    // Each class's TYPE_DECL with the full name of each of its virtual bases, from the files whose AST is in the graph
+    private[c2cpg] val virtualBases: mutable.ArrayBuffer[(NewTypeDecl, String)] = mutable.ArrayBuffer.empty
+
+    private[c2cpg] def registerVirtualBases(bases: Iterable[(NewTypeDecl, String)]): Unit = virtualBases ++= bases
+
     /** Updates the parser language information for a header file.
       *
       * This method tracks which language parser (C, C++, or both) should be used for each header file based on where
@@ -68,6 +77,7 @@ object AstCreationPass {
       usedTypes ++= other.usedTypes
       other.methodDeclarations.foreach { case (k, v) => methodDeclarations.getOrElseUpdate(k, v) }
       methodDefinitions ++= other.methodDefinitions
+      virtualBases ++= other.virtualBases
       other.headerIncludes.foreach { case (path, lang) => updateHeaderFileParserLanguage(path, lang) }
     }
   }
@@ -113,8 +123,29 @@ class AstCreationPass(
   override def mergeAccumulator(left: Accumulator, right: Accumulator): Unit = left.mergeWith(right)
 
   override def onAccumulatorComplete(builder: DiffGraphBuilder, accumulator: Accumulator): Unit = {
+    tagVirtualBases(builder, accumulator.virtualBases)
+    accumulator.virtualBases.clear()
     previousAccumulator.foreach(accumulator.mergeWith)
     _finalAccumulator = accumulator
+  }
+
+  /** Tags each class's TYPE_DECL with its virtual bases. All classes with the same virtual base, in this pass and in
+    * earlier ones, share one tag for it.
+    */
+  private def tagVirtualBases(builder: DiffGraphBuilder, virtualBases: Iterable[(NewTypeDecl, String)]): Unit = {
+    val tags = mutable.HashMap.from[String, AbstractNode](
+      cpg.tag.nameExact(X2CpgDefines.VirtualBaseTag).map(tag => tag.value -> tag)
+    )
+    virtualBases.foreach { case (typeDecl, base) =>
+      val tag = tags.getOrElseUpdate(
+        base, {
+          val newTag = NewTag().name(X2CpgDefines.VirtualBaseTag).value(base)
+          builder.addNode(newTag)
+          newTag
+        }
+      )
+      builder.addEdge(typeDecl, tag, EdgeTypes.TAGGED_BY)
+    }
   }
 
   override def generateParts(): Array[(Path, ILanguage)] = {
