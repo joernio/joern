@@ -15,7 +15,29 @@ import java.io.FileOutputStream
 import java.net.{HttpURLConnection, URI, URL, URLConnection}
 import java.nio.file.{Files, Paths, Path}
 import java.util.zip.{GZIPInputStream, InflaterInputStream, ZipEntry}
-import scala.util.{Failure, Success, Try, Using}
+import scala.util.{DynamicVariable, Failure, Success, Try, Using}
+
+object DependencyDownloader {
+
+  /** The NuGet endpoints that are queried.
+    *
+    * @param flatContainer
+    *   base of the V3 flat container API, used to look up the latest version of a package.
+    * @param packageApi
+    *   base of the V2 API, used to download the `nupkg` and `snupkg` of a package version.
+    */
+  private[joern] case class NuGetEndpoints(flatContainer: String, packageApi: String)
+
+  private val DefaultEndpoints =
+    NuGetEndpoints("https://api.nuget.org/v3-flatcontainer", "https://www.nuget.org/api/v2")
+
+  /** Replaces the NuGet endpoints for the duration of a body. This lets tests serve packages from a local server
+    * instead of depending on the (rate limited) public service.
+    */
+  private[joern] val endpointsOverride: DynamicVariable[Option[NuGetEndpoints]] = new DynamicVariable(None)
+
+  private def endpoints: NuGetEndpoints = endpointsOverride.value.getOrElse(DefaultEndpoints)
+}
 
 /** Queries NuGet for the artifacts of a programs' dependencies, according to the V2 API.
   *
@@ -32,10 +54,9 @@ class DependencyDownloader(
   report: ScanReport = new ScanReport()
 ) {
 
-  private val logger = LoggerFactory.getLogger(getClass)
+  import DependencyDownloader.endpoints
 
-  private val NUGET_BASE_API_V2 = "www.nuget.org/api/v2"
-  private val NUGET_BASE_API_V3 = "api.nuget.org/v3-flatcontainer"
+  private val logger = LoggerFactory.getLogger(getClass)
 
   /** Downloads dependencies and summarises their symbol information.
     * @return
@@ -79,10 +100,11 @@ class DependencyDownloader(
 
     val dependencyName                                  = dependency.name.strip()
     def getVersion(packageName: String): Option[String] = Try {
-      Using.resource(URI(s"https://$NUGET_BASE_API_V3/${packageName.toLowerCase}/index.json").toURL.openStream()) {
-        is =>
-          Try(read[NuGetPackageVersions](ujson.Readable.fromByteArray(is.readAllBytes()))).toOption
-            .flatMap(_.versions.lastOption)
+      Using.resource(
+        URI(s"${endpoints.flatContainer.stripSuffix("/")}/${packageName.toLowerCase}/index.json").toURL.openStream()
+      ) { is =>
+        Try(read[NuGetPackageVersions](ujson.Readable.fromByteArray(is.readAllBytes()))).toOption
+          .flatMap(_.versions.lastOption)
       }
     } match {
       case Failure(_) =>
@@ -92,7 +114,7 @@ class DependencyDownloader(
     }
 
     def createUrl(packageType: String, version: String): Option[URL] = {
-      Try(new URI(s"https://$NUGET_BASE_API_V2/$packageType/${dependencyName}/$version").toURL) match {
+      Try(new URI(s"${endpoints.packageApi.stripSuffix("/")}/$packageType/${dependencyName}/$version").toURL) match {
         case Success(url) => Some(url)
         case Failure(e)   =>
           logger.debug(s"Failed to create URL for packageType: $packageType, version: $version. Error: ${e.getMessage}")

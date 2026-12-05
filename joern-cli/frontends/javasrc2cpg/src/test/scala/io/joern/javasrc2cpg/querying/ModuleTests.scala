@@ -1,17 +1,13 @@
 package io.joern.javasrc2cpg.querying
 
-import io.joern.javasrc2cpg.testfixtures.JavaSrcCode2CpgFixture
-import io.joern.x2cpg.testfixtures.NetworkTest
-import io.joern.x2cpg.testfixtures.RetryableAssertion.{eventually, NetworkRetryConfig, RetryConfig}
-import io.joern.x2cpg.utils.HttpArtifact
+import io.joern.javasrc2cpg.testfixtures.{JavaSrcCode2CpgFixture, TestJar}
+import io.joern.x2cpg.testfixtures.LocalHttpServer
+import io.joern.x2cpg.testfixtures.LocalHttpServer.Response
+import io.joern.x2cpg.utils.{ArtifactFetcher, HashUtil, HttpArtifact}
 import io.shiftleft.semanticcpg.language.*
-import org.scalatest.Assertion
-
-import java.io.IOException
+import io.shiftleft.semanticcpg.utils.FileUtil
 
 class ModuleTests extends JavaSrcCode2CpgFixture {
-
-  private implicit val retryConfig: RetryConfig = NetworkRetryConfig
 
   "module imports" when {
     "a type is imported from a JDK module" should {
@@ -71,26 +67,50 @@ class ModuleTests extends JavaSrcCode2CpgFixture {
   }
 
   "a type is imported from an inference jar" should {
-    "have a resolved type in the CPG" taggedAs NetworkTest in {
-      eventually[Assertion, IOException] {
-        val cpg = code("""
-            |import module com.cedarsoftware.util;
-            |
-            |class Foo {
-            |  public void foo() {
-            |    ThreadedLRUCacheStrategy strategy = new ThreadedLRUCacheStrategy(2);
-            |  }
-            |}
-            |""".stripMargin)
-          .withRemoteInferenceJars(
-            HttpArtifact(
-              "https://repo1.maven.org/maven2/com/cedarsoftware/java-util/4.96.0/java-util-4.96.0.jar",
-              "1181ed04882b4bee69228ed5093e9b077d0c054a8f39ba22ea8a749d69e22f72"
-            )
-          )
+    "have a resolved type in the CPG" in {
+      val jarPath  = "/maven2/com/example/util/1.0.0/util-1.0.0.jar"
+      val jarBytes = TestJar.build(
+        Map(
+          "module-info.java" ->
+            """module com.example.util {
+              |    exports com.example.util;
+              |    exports com.example.util.cache;
+              |}
+              |""".stripMargin,
+          "com/example/util/Util.java" ->
+            """package com.example.util;
+              |
+              |public class Util {}
+              |""".stripMargin,
+          "com/example/util/cache/LruCacheStrategy.java" ->
+            """package com.example.util.cache;
+              |
+              |public class LruCacheStrategy {
+              |    public LruCacheStrategy(int capacity) {}
+              |}
+              |""".stripMargin
+        )
+      )
 
-        inside(cpg.local.name("strategy").l) { case List(strategyLocal) =>
-          strategyLocal.typeFullName shouldBe "com.cedarsoftware.util.cache.ThreadedLRUCacheStrategy"
+      LocalHttpServer.using { server =>
+        FileUtil.usingTemporaryDirectory("module-test-") { cacheDir =>
+          server.serve(jarPath, Response.Ok(jarBytes))
+          val artifact = HttpArtifact(server.urlFor(jarPath), HashUtil.sha256(jarBytes))
+
+          val cpg = code("""
+              |import module com.example.util;
+              |
+              |class Foo {
+              |  public void foo() {
+              |    LruCacheStrategy strategy = new LruCacheStrategy(2);
+              |  }
+              |}
+              |""".stripMargin)
+            .withRemoteInferenceJars(ArtifactFetcher(cacheDir))(artifact)
+
+          inside(cpg.local.name("strategy").l) { case List(strategyLocal) =>
+            strategyLocal.typeFullName shouldBe "com.example.util.cache.LruCacheStrategy"
+          }
         }
       }
     }

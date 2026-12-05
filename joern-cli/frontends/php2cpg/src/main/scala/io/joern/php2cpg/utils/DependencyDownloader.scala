@@ -18,16 +18,27 @@ import java.io.{FileOutputStream, IOException}
 import java.nio.file.{CopyOption, Files, Path, StandardCopyOption}
 import java.net.{HttpURLConnection, URI, URL, URLConnection}
 import java.util.zip.ZipEntry
-import scala.util.{Failure, Success, Try, Using}
+import scala.util.{DynamicVariable, Failure, Success, Try, Using}
 import scala.jdk.CollectionConverters.*
+
+object DependencyDownloader {
+
+  private val DefaultPackagistApi = "https://repo.packagist.org/p2"
+
+  /** Replaces the Packagist metadata endpoint for the duration of a body. This lets tests serve package metadata from a
+    * local server instead of depending on the (rate limited) public service.
+    */
+  private[joern] val packagistApiOverride: DynamicVariable[Option[String]] = new DynamicVariable(None)
+
+  private def packagistApi: String = packagistApiOverride.value.getOrElse(DefaultPackagistApi).stripSuffix("/")
+}
 
 /** Queries <a href="https://packagist.org">Packgist</a> for dependencies and downloads them.
   */
 class DependencyDownloader(cpg: Cpg, config: Config, report: ScanReport = new ScanReport()) {
+  import DependencyDownloader.packagistApi
 
   private val logger = LoggerFactory.getLogger(getClass)
-
-  private val PACKAGIST_API = "repo.packagist.org/p2"
 
   /** Downloads dependencies and places them in a temporary directory.
     * @param outputDir
@@ -64,7 +75,7 @@ class DependencyDownloader(cpg: Cpg, config: Config, report: ScanReport = new Sc
       }
 
     def getCompatiblePackage(vendor: String, pack: String): Option[Package] = Try {
-      Using.resource(URI(s"https://$PACKAGIST_API/$vendor/$pack.json").toURL.openStream()) { is =>
+      Using.resource(URI(s"$packagistApi/$vendor/$pack.json").toURL.openStream()) { is =>
         read[PackageReleases](ujson.Readable.fromByteArray(is.readAllBytes()))
       }
     } match {

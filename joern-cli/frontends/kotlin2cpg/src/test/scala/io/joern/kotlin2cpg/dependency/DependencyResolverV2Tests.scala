@@ -2,6 +2,7 @@ package io.joern.kotlin2cpg.dependency
 
 import io.joern.kotlin2cpg.{Config, Kotlin2Cpg, Main}
 import io.joern.x2cpg.utils.JoernRunfilesLocator
+import io.joern.x2cpg.utils.dependency.RecordedGradleBuilds
 import io.shiftleft.semanticcpg.language.*
 import io.shiftleft.utils.ProjectRoot
 import org.scalatest.matchers.should.Matchers
@@ -10,6 +11,9 @@ import org.scalatest.wordspec.AnyWordSpec
 import java.nio.file.{Path, Paths}
 import scala.util.{Failure, Success}
 
+/** End-to-end tests of kotlin2cpg with the V2 resolver. The Gradle runs are replayed from recordings, see
+  * [[RecordedGradleBuilds]], so that the tests do not depend on the network.
+  */
 class DependencyResolverV2Tests extends AnyWordSpec with Matchers {
 
   "kotlin2cpg when using the dependency fetcher V2" when {
@@ -32,7 +36,7 @@ class DependencyResolverV2Tests extends AnyWordSpec with Matchers {
         val config         =
           Config().withDownloadDependencies(true).withEnableDependencyResolverV2(true).withInputPath(subprojectPath)
 
-        Kotlin2Cpg().createCpg(config) match {
+        RecordedGradleBuilds.using(Kotlin2Cpg().createCpg(config)) match {
           case Success(cpg) =>
             cpg.file.name.map(Path.of(_)).toSet shouldBe Set(
               "src/main/kotlin/com/example/core/lib/CoreLib.kt",
@@ -49,7 +53,7 @@ class DependencyResolverV2Tests extends AnyWordSpec with Matchers {
         val config         =
           Config().withDownloadDependencies(true).withEnableDependencyResolverV2(true).withInputPath(subprojectPath)
 
-        Kotlin2Cpg().createCpg(config) match {
+        RecordedGradleBuilds.using(Kotlin2Cpg().createCpg(config)) match {
           case Success(cpg) =>
             cpg.file.name.map(Path.of(_)).toSet shouldBe Set(
               "lib/src/main/kotlin/com/example/core/lib/CoreLib.kt",
@@ -74,7 +78,7 @@ class DependencyResolverV2Tests extends AnyWordSpec with Matchers {
         val config         =
           Config().withDownloadDependencies(true).withEnableDependencyResolverV2(true).withInputPath(subprojectPath)
 
-        Kotlin2Cpg().createCpg(config) match {
+        RecordedGradleBuilds.using(Kotlin2Cpg().createCpg(config)) match {
           case Success(cpg) =>
             cpg.file.name.map(Path.of(_)).toSet shouldBe Set(
               "src/main/kotlin/com/example/client/Client.kt",

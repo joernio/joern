@@ -1,0 +1,12 @@
+[
+  {
+    "artifactDependencies": [],
+    "projectName": ":unused-lib",
+    "sourceDependencies": [],
+    "sourceRoots": [
+      "${CODE_ROOT}/gradle-kmp-test/unused-lib/src/commonMain/kotlin",
+      "${CODE_ROOT}/gradle-kmp-test/unused-lib/src/jvmMain/kotlin",
+      "${CODE_ROOT}/gradle-kmp-test/unused-lib/src/nativeMain/kotlin"
+    ]
+  }
+]

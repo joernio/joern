@@ -1,7 +1,8 @@
 package io.joern.csharpsrc2cpg.passes
 
 import io.joern.csharpsrc2cpg.Config
-import io.joern.csharpsrc2cpg.testfixtures.CSharpCode2CpgFixture
+import io.joern.csharpsrc2cpg.testfixtures.{CSharpCode2CpgFixture, OfflineNuGet}
+import io.joern.x2cpg.testfixtures.{NetworkTest, ReachableUrl}
 import io.shiftleft.semanticcpg.language.*
 import io.shiftleft.utils.ProjectRoot
 
@@ -130,10 +131,15 @@ class DependencyTests extends CSharpCode2CpgFixture {
     }
 
     "the ability to download dependencies is turned on" should {
-      val cpg = code(csCode)
-        .moreCode(csProj, "Foo.csproj")
-        .withConfig(Config().withUseBuiltinSummaries(false).withDownloadDependencies(true))
-      "resolve the call since the dependency shall be downloaded and a type summary for it be built" in {
+      "resolve the call since the dependency shall be downloaded and a type summary for it be built" taggedAs NetworkTest in {
+        if (
+          !ReachableUrl.isReachable("https://api.nuget.org/v3-flatcontainer/microsoft.entityframeworkcore/index.json")
+        ) {
+          cancel("NuGet is not reachable")
+        }
+        val cpg = code(csCode)
+          .moreCode(csProj, "Foo.csproj")
+          .withConfig(Config().withUseBuiltinSummaries(false).withDownloadDependencies(true))
         inside(cpg.call("Entity").headOption) { case Some(entity) =>
           entity.methodFullName shouldBe "Microsoft.EntityFrameworkCore.ModelBuilder.Entity:Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder(System.String)"
         }
@@ -214,9 +220,11 @@ class DependencyTests extends CSharpCode2CpgFixture {
         )
         .withConfig(config)
 
-      inside(cpg.dependency.l) { case dep :: Nil =>
-        dep.name shouldBe "System.Security.Cryptography.Pkcs"
-        dep.version shouldBe "6.0.4"
+      OfflineNuGet.withoutPackages {
+        inside(cpg.dependency.l) { case dep :: Nil =>
+          dep.name shouldBe "System.Security.Cryptography.Pkcs"
+          dep.version shouldBe "6.0.4"
+        }
       }
     }
   }
@@ -240,9 +248,11 @@ class DependencyTests extends CSharpCode2CpgFixture {
         )
         .withConfig(config)
 
-      inside(cpg.dependency.l) { case dep :: dep2 :: Nil =>
-        dep.name shouldBe "System.Security.Cryptography.Pkcs"
-        dep.version shouldBe "6 .0.4"
+      OfflineNuGet.withoutPackages {
+        inside(cpg.dependency.l) { case dep :: dep2 :: Nil =>
+          dep.name shouldBe "System.Security.Cryptography.Pkcs"
+          dep.version shouldBe "6 .0.4"
+        }
       }
     }
   }

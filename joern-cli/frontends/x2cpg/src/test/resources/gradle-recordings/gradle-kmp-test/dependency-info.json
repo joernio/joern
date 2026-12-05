@@ -1,0 +1,34 @@
+[
+  {
+    "artifactDependencies": [],
+    "projectName": ":",
+    "sourceDependencies": [
+      ":used-lib"
+    ],
+    "sourceRoots": [
+      "${CODE_ROOT}/gradle-kmp-test/src/commonMain/kotlin",
+      "${CODE_ROOT}/gradle-kmp-test/src/jvmMain/kotlin",
+      "${CODE_ROOT}/gradle-kmp-test/src/nativeMain/kotlin"
+    ]
+  },
+  {
+    "artifactDependencies": [],
+    "projectName": ":unused-lib",
+    "sourceDependencies": [],
+    "sourceRoots": [
+      "${CODE_ROOT}/gradle-kmp-test/unused-lib/src/commonMain/kotlin",
+      "${CODE_ROOT}/gradle-kmp-test/unused-lib/src/jvmMain/kotlin",
+      "${CODE_ROOT}/gradle-kmp-test/unused-lib/src/nativeMain/kotlin"
+    ]
+  },
+  {
+    "artifactDependencies": [],
+    "projectName": ":used-lib",
+    "sourceDependencies": [],
+    "sourceRoots": [
+      "${CODE_ROOT}/gradle-kmp-test/used-lib/src/commonMain/kotlin",
+      "${CODE_ROOT}/gradle-kmp-test/used-lib/src/jvmMain/kotlin",
+      "${CODE_ROOT}/gradle-kmp-test/used-lib/src/nativeMain/kotlin"
+    ]
+  }
+]
