@@ -388,6 +388,44 @@ class ClassTests extends RubyCode2CpgFixture {
 
   }
 
+  "anonymous classes created by supported `Class.new` forms" should {
+    "generate a type decl for `Class.new(Parent)` with a block and record the parent" in {
+      val cpg = code("""
+          |Error = Class.new(StandardError) do
+          |  def foo; end
+          |end
+          |""".stripMargin)
+
+      inside(cpg.typeDecl.nameExact(s"Test0.rb:$Main.<anon-class-0>").l) { case anonClass :: Nil =>
+        anonClass.fullName shouldBe s"Test0.rb:$Main.<anon-class-0>"
+        anonClass.inheritsFromTypeFullName shouldBe List("StandardError")
+        anonClass.method.nameExact("foo").size shouldBe 1
+      }
+    }
+
+    "generate a type decl for `Class.new(Parent)` without a block and record the parent" in {
+      val cpg = code("""
+          |Error = Class.new(StandardError)
+          |""".stripMargin)
+
+      inside(cpg.typeDecl.nameExact(s"Test0.rb:$Main.<anon-class-0>").l) { case anonClass :: Nil =>
+        anonClass.fullName shouldBe s"Test0.rb:$Main.<anon-class-0>"
+        anonClass.inheritsFromTypeFullName shouldBe List("StandardError")
+      }
+    }
+
+    "generate a type decl for `Class.new` without a block" in {
+      val cpg = code("""
+          |Foo = Class.new
+          |""".stripMargin)
+
+      inside(cpg.typeDecl.nameExact(s"Test0.rb:$Main.<anon-class-0>").l) { case anonClass :: Nil =>
+        anonClass.fullName shouldBe s"Test0.rb:$Main.<anon-class-0>"
+        anonClass.inheritsFromTypeFullName shouldBe List()
+      }
+    }
+  }
+
   "a basic singleton class extending an object instance" should {
     val cpg = code("""class Animal; end
         |animal = Animal.new
