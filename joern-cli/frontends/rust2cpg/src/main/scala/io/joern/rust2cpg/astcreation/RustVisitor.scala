@@ -435,7 +435,7 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
     letStmt: LetStmt,
     rhsExpr: Expr,
     letElse: LetElse,
-    bindings: Seq[(IdentToken, String)]
+    bindings: Seq[(IdentToken, String, Option[MacroCall])]
   ): Seq[Ast] = {
     val tmpName       = contextStack.nextTmpName()
     val rhsAst        = visitRhsExpr(rhsExpr)
@@ -455,10 +455,12 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
     (tmpLocalAst +: localAsts) :+ tmpAssignAst :+ ifAst
   }
 
-  private def createLocalsForBindings(bindings: Seq[(IdentToken, String)]): Seq[Ast] = {
-    bindings.map { case (identToken, typeFullName) =>
-      val name = code(identToken)
-      localAst(identToken, name, name, typeFullName)
+  private def createLocalsForBindings(bindings: Seq[(IdentToken, String, Option[MacroCall])]): Seq[Ast] = {
+    bindings.map {
+      case (identToken, typeFullName, None) =>
+        localAst(identToken, code(identToken), code(identToken), typeFullName)
+      case (identToken, typeFullName, Some(macroCall)) =>
+        withMacroCall(macroCall) { localAst(identToken, code(identToken), code(identToken), typeFullName) }
     }
   }
 
@@ -677,7 +679,7 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
     }
   }
 
-  private def collectPatternBindings(pat: Pat): Seq[(IdentToken, String)] = pat match {
+  private def collectPatternBindings(pat: Pat): Seq[(IdentToken, String, Option[MacroCall])] = pat match {
     case boxPat: BoxPat               => collectPatternBindings(boxPat.pat)
     case cfgPredPat: CfgPredPat       => Nil
     case constBlockPat: ConstBlockPat => Nil
@@ -686,15 +688,19 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
       if (identPat.isPath.isDefined) {
         Nil
       } else {
-        val nameBindings = identPat.name.identToken.toList.map(ident => (ident, typeFullNameForIdentPat(identPat)))
-        val patBindings  = identPat.pat.toList.flatMap(collectPatternBindings)
+        val nameBindings =
+          identPat.name.identToken.toList.map(ident => (ident, typeFullNameForIdentPat(identPat), None))
+        val patBindings = identPat.pat.toList.flatMap(collectPatternBindings)
         nameBindings ++ patBindings
       }
     case literalPat: LiteralPat => Nil
     case macroPat: MacroPat     =>
       macroPat.macroCall.macroExpansion match {
-        case Some(pat: Pat) => collectPatternBindings(pat)
-        case _              => Nil
+        case Some(pat: Pat) =>
+          collectPatternBindings(pat).map { case (ident, typeFullName, _) =>
+            (ident, typeFullName, Some(macroPat.macroCall))
+          }
+        case _ => Nil
       }
     case notNull: NotNull     => Nil
     case orPat: OrPat         => orPat.pat.headOption.map(collectPatternBindings).getOrElse(Nil)
