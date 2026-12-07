@@ -268,4 +268,50 @@ class ConstructorTests extends KotlinCode2CpgFixture(withOssDataflow = false) {
       computeCall.argumentIndex shouldBe 1
     }
   }
+
+  "CPG for a class whose superclass constructor argument references a constructor parameter" should {
+    val cpg = code("""|package com.ex
+        |
+        |open class Base(val x: Int)
+        |
+        |class Sub(y: Int) : Base(y)
+        |""".stripMargin)
+
+    "should contain a REF edge from the superclass constructor argument to the constructor parameter" in {
+      val List(initMethod) = cpg.typeDecl.fullNameExact("com.ex.Sub").method.nameExact(Defines.ConstructorMethodName).l
+      val List(superCtorCall) = initMethod.call.methodFullNameExact("com.ex.Base.<init>:void(int)").l
+
+      val List(receiver: Identifier, argument: Identifier) = superCtorCall.argument.l: @unchecked
+      receiver.name shouldBe "this"
+      receiver.argumentIndex shouldBe 0
+      argument.name shouldBe "y"
+      argument.argumentIndex shouldBe 1
+
+      val List(parameter: MethodParameterIn) = initMethod.parameter.nameExact("y").l
+      argument.refsTo.l shouldBe List(parameter)
+    }
+  }
+
+  "CPG for a class declaration with an unresolved superclass constructor" should {
+    val cpg = code("""|package com.ex
+        |
+        |class Sub : MissingBase(1)
+        |""".stripMargin)
+
+    "should use the unresolved constructor signature fallback" in {
+      val List(initMethod) = cpg.typeDecl.fullNameExact("com.ex.Sub").method.nameExact(Defines.ConstructorMethodName).l
+      val unresolvedFullName  = s"${Defines.UnresolvedNamespace}:${Defines.UnresolvedSignature}(1)"
+      val List(superCtorCall) = initMethod.call.methodFullNameExact(unresolvedFullName).l
+
+      superCtorCall.name shouldBe Defines.ConstructorMethodName
+      superCtorCall.signature shouldBe s"${Defines.UnresolvedSignature}(1)"
+      superCtorCall.dispatchType shouldBe DispatchTypes.STATIC_DISPATCH
+
+      val List(receiver: Identifier, argument: Literal) = superCtorCall.argument.l: @unchecked
+      receiver.name shouldBe "this"
+      receiver.argumentIndex shouldBe 0
+      argument.code shouldBe "1"
+      argument.argumentIndex shouldBe 1
+    }
+  }
 }
