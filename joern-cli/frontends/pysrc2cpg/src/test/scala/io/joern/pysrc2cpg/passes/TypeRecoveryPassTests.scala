@@ -13,6 +13,25 @@ import scala.collection.immutable.Seq
 @scala.annotation.nowarn("cat=deprecation")
 class TypeRecoveryPassTests extends PySrc2CpgFixture(withOssDataflow = false) {
 
+  "call following a function definition with a default in the same module" should {
+    val cpg = code("""
+        |def helper():
+        |  return 1
+        |
+        |def target(value=helper()):
+        |  return value
+        |
+        |target()
+        |""".stripMargin)
+
+    "recover the target method full name from the nested function assignment" in {
+      cpg.call.name("target").l match {
+        case List(target) => target.methodFullName shouldBe "Test0.py:<module>.target"
+        case result       => fail(s"Expected single call to target, but got $result")
+      }
+    }
+  }
+
   "literals declared from built-in types" should {
     lazy val cpg = code("""
         |x = 123

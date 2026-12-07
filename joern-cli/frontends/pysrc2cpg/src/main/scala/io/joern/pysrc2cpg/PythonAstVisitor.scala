@@ -251,17 +251,41 @@ class PythonAstVisitor(
    * This function takes a method ref, wraps it in the decorator calls and returns the resulting expression.
    * In the example case this is:
    * f1(arg)(f2(func))
+   *
+   * Python evaluates decorator expressions before parameter defaults. If defaults are present, decorator expressions
+   * are therefore first assigned to temporaries so this evaluation order is visible in the enclosing block.
    */
-  private def wrapMethodRefWithDecorators(
-    methodRefNode: nodes.NewNode,
-    decoratorList: Iterable[ast.iexpr]
-  ): nodes.NewNode = {
-    decoratorList.foldRight(methodRefNode)((decorator: ast.iexpr, wrappedMethodRef: nodes.NewNode) => {
+  private case class ConvertedDecorator(expression: ast.iexpr, node: nodes.NewNode, name: String)
+
+  private def convertDecoratorExpressions(decoratorList: Iterable[ast.iexpr]): List[ConvertedDecorator] = {
+    decoratorList.map { decorator =>
       val (decoratorNode, decoratorName) = convert(decorator) match {
         case decoratorNode: NewIdentifier => decoratorNode -> decoratorNode.name
         case decoratorNode                => decoratorNode -> "" // other decorators are dynamic so we leave this blank
       }
-      createCall(decoratorNode, decoratorName, lineAndColOf(decorator), wrappedMethodRef :: Nil, Nil, None)
+      ConvertedDecorator(decorator, decoratorNode, decoratorName)
+    }.toList
+  }
+
+  private def lowerDecoratorExpressions(
+    decorators: List[ConvertedDecorator]
+  ): (List[nodes.NewNode], List[ConvertedDecorator]) = {
+    decorators.map { decorator =>
+      val lineAndColumn = lineAndColOf(decorator.expression)
+      val tmpName       = getUnusedName()
+      val assignment    =
+        createAssignment(createIdentifierNode(tmpName, Store, lineAndColumn), decorator.node, lineAndColumn)
+      val invocationTarget = createIdentifierNode(tmpName, Load, lineAndColumn)
+      assignment -> decorator.copy(node = invocationTarget)
+    }.unzip
+  }
+
+  private def wrapMethodRefWithDecorators(
+    methodRefNode: nodes.NewNode,
+    decorators: Iterable[ConvertedDecorator]
+  ): nodes.NewNode = {
+    decorators.foldRight(methodRefNode)((decorator: ConvertedDecorator, wrappedMethodRef: nodes.NewNode) => {
+      createCall(decorator.node, decorator.name, lineAndColOf(decorator.expression), wrappedMethodRef :: Nil, Nil, None)
     })
   }
 
@@ -276,7 +300,8 @@ class PythonAstVisitor(
   ): NewNode = {
     val methodIdentifierNode =
       createIdentifierNode(name, Store, lineAndColOf(functionDef))
-    val defaultNodes                = convertDefaultExpressions(args)
+    val convertedDecorators         = convertDecoratorExpressions(decoratorList)
+    val defaultNodes                = convertDefaultExpressions(args).toList
     val suffix                      = redefinedSuffixFor(functionDef)
     val (methodNode, methodRefNode) = createMethodAndMethodRef(
       name,
@@ -291,12 +316,19 @@ class PythonAstVisitor(
     )
     functionDefToMethod.put(functionDef, methodNode)
 
+    val (decoratorEvaluationNodes, wrappingDecorators) =
+      if (defaultNodes.nonEmpty && convertedDecorators.nonEmpty) {
+        lowerDecoratorExpressions(convertedDecorators)
+      } else {
+        Nil -> convertedDecorators
+      }
     val wrappedMethodRefNode =
-      wrapMethodRefWithDecorators(methodRefNode, decoratorList)
+      wrapMethodRefWithDecorators(methodRefNode, wrappingDecorators)
 
     val assignmentNode = createAssignment(methodIdentifierNode, wrappedMethodRefNode, lineAndColOf(functionDef))
-    if (defaultNodes.nonEmpty) {
-      createBlock(defaultNodes ++ Iterable.single(assignmentNode), lineAndColOf(functionDef))
+    val preambleNodes  = decoratorEvaluationNodes ++ defaultNodes
+    if (preambleNodes.nonEmpty) {
+      createBlock(preambleNodes ++ Iterable.single(assignmentNode), lineAndColOf(functionDef))
     } else {
       assignmentNode
     }

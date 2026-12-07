@@ -278,6 +278,129 @@ class FunctionDefCpgTests extends PySrc2CpgFixture with Matchers {
     "keep parameter code without defaults unchanged" in {
       cpg.method.name("__init__").parameter.name("self").code.head shouldBe "self"
     }
+
+    "preserve class method members" in {
+      cpg.typeDecl.name("C").member.name("__init__").nonEmpty shouldBe true
+      cpg.typeDecl.name("C<meta>").member.name("__init__").nonEmpty shouldBe true
+    }
+  }
+
+  "function default lowering ast placement" should {
+    val cpg = code(
+      """def helper():
+        |  return 1
+        |
+        |def f(user=helper()):
+        |  return user
+        |""".stripMargin,
+      "test.py"
+    )
+
+    "emit default expressions before the function assignment in a block" in {
+      inside(cpg.method.fullName("test.py:<module>").topLevelExpressions.isBlock.l) { case List(block) =>
+        inside(block.astChildren.l) { case List(defaultExpression, assignment) =>
+          defaultExpression.code shouldBe "helper()"
+          defaultExpression.lineNumber shouldBe Some(4)
+          assignment.code shouldBe "f = def f(...)"
+        }
+      }
+    }
+  }
+
+  "decorated function with defaults" should {
+    val cpg = code(
+      """def deco_factory(name):
+        |  def deco(fn):
+        |    return fn
+        |  return deco
+        |
+        |def pos_default():
+        |  return 1
+        |
+        |def kw_default():
+        |  return 2
+        |
+        |@deco_factory("top")
+        |@deco_factory("bottom")
+        |def f(pos=pos_default(), *, kw=kw_default()):
+        |  return pos, kw
+        |""".stripMargin,
+      "test.py"
+    )
+
+    "emit decorator expression evaluations before positional and keyword-only defaults" in {
+      inside(cpg.method.fullName("test.py:<module>").topLevelExpressions.isBlock.l) { case List(block) =>
+        inside(block.astChildren.l) {
+          case List(
+                topDecoratorEvaluation,
+                bottomDecoratorEvaluation,
+                positionalDefault,
+                keywordOnlyDefault,
+                functionAssignment
+              ) =>
+            topDecoratorEvaluation.code shouldBe "tmp0 = deco_factory(\"top\")"
+            bottomDecoratorEvaluation.code shouldBe "tmp1 = deco_factory(\"bottom\")"
+            positionalDefault.code shouldBe "pos_default()"
+            keywordOnlyDefault.code shouldBe "kw_default()"
+            functionAssignment.code shouldBe "f = tmp0(tmp1(def f(...)))"
+        }
+      }
+    }
+  }
+
+  "positional-only function with defaults" should {
+    val cpg = code(
+      """def pos_default():
+        |  return 1
+        |
+        |def other_default():
+        |  return 2
+        |
+        |def f(first, second=pos_default(), /, third=other_default()):
+        |  return first, second, third
+        |""".stripMargin,
+      "test.py"
+    )
+
+    "align positional defaults with the parameter tail" in {
+      cpg.method.name("f").parameter.name("first").code.head shouldBe "first"
+      cpg.method.name("f").parameter.name("second").code.head shouldBe "second=pos_default()"
+      cpg.method.name("f").parameter.name("third").code.head shouldBe "third=other_default()"
+    }
+
+    "emit positional defaults before the function assignment" in {
+      inside(cpg.method.fullName("test.py:<module>").topLevelExpressions.isBlock.l) { case List(block) =>
+        inside(block.astChildren.l) { case List(firstDefault, secondDefault, assignment) =>
+          firstDefault.code shouldBe "pos_default()"
+          secondDefault.code shouldBe "other_default()"
+          assignment.code shouldBe "f = def f(...)"
+        }
+      }
+    }
+  }
+
+  "async function with defaults" should {
+    val cpg = code(
+      """def get_user():
+        |  return "u"
+        |
+        |async def f(user=get_user()):
+        |  return user
+        |""".stripMargin,
+      "test.py"
+    )
+
+    "convert the default in the enclosing module method" in {
+      inside(cpg.call.name("get_user").l) { case List(call) =>
+        call.code shouldBe "get_user()"
+        call.lineNumber shouldBe Some(4)
+        call.method.fullName shouldBe "test.py:<module>"
+      }
+    }
+
+    "include the default in the parameter code" in {
+      cpg.method.name("f").parameter.name("user").code.head shouldBe "user=get_user()"
+    }
   }
 
   "lambda with default argument expressions" should {
