@@ -145,6 +145,30 @@ class MacroTests extends Rust2CpgSuite(noSysRoot = true) {
     }
   }
 
+  "macro call expression with adjustments" should {
+    val cpg = code("""
+        |macro_rules! id { ($e:expr) => { $e }; }
+        |fn main(x: &i32) -> &i32 {
+        | id!(x)
+        |}
+        |""".stripMargin)
+
+    "have correct return" in {
+      inside(cpg.ret.astChildren.l) { case (addressOf: Call) :: Nil =>
+        addressOf.name shouldBe Operators.addressOf
+        addressOf.code shouldBe "&*x"
+        inside(addressOf.argument.l) { case (deref: Call) :: Nil =>
+          deref.name shouldBe Operators.indirection
+          deref.code shouldBe "*x"
+          inside(deref.argument.l) { case (ident: Identifier) :: Nil =>
+            ident.name shouldBe "x"
+            ident.typeFullName shouldBe "&i32"
+          }
+        }
+      }
+    }
+  }
+
   "macro call expression expanding to multiple statements" should {
     val cpg = code("""
         |macro_rules! three { () => { let mut s = 1; s += 2; s }; }
