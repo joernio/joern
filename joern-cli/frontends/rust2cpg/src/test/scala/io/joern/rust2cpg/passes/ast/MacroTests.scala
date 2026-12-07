@@ -1,7 +1,7 @@
 package io.joern.rust2cpg.passes.ast
 
 import io.joern.rust2cpg.testfixtures.{Rust2CpgSuite, RustDefaultTestCpg}
-import io.shiftleft.codepropertygraph.generated.{DispatchTypes, Operators}
+import io.shiftleft.codepropertygraph.generated.{ControlStructureTypes, DispatchTypes, Operators}
 import io.shiftleft.codepropertygraph.generated.nodes.*
 import io.shiftleft.semanticcpg.language.*
 import io.shiftleft.semanticcpg.utils.FileUtil.*
@@ -219,6 +219,36 @@ class MacroTests extends Rust2CpgSuite(noSysRoot = true) {
             }
           }
       }
+    }
+  }
+
+  "if-else macro call in call argument" should {
+    val cpg = code("""
+        |macro_rules! pick { ($c:expr) => { if $c { 1 } else { 2 } }; }
+        |fn foo(x: i32) {}
+        |fn main(c: bool) {
+        | foo(pick!(c));
+        |}
+        |""".stripMargin)
+
+    "have correct if wrapped in a block" in {
+      inside(cpg.call.nameExact("foo").argument.l) { case (block @ Block(argumentIndex = 1)) :: Nil =>
+        inside(block.astChildren.l) {
+          case Local(name = "<tmp>0", typeFullName = "i32") ::
+              ControlStructure(controlStructureType = ControlStructureTypes.IF, lineNumber = Some(5)) ::
+              Identifier(name = "<tmp>0", typeFullName = "i32", lineNumber = Some(5)) ::
+              Nil =>
+            succeed
+        }
+      }
+    }
+
+    "have correct then-branch" in {
+      cpg.ifBlock.whenTrue.isBlock.astChildren.isCall.isAssignment.code.l shouldBe List("<tmp>0 = 1")
+    }
+
+    "have correct else-branch" in {
+      cpg.ifBlock.whenFalse.isBlock.astChildren.isCall.isAssignment.code.l shouldBe List("<tmp>0 = 2")
     }
   }
 
