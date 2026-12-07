@@ -973,7 +973,7 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
         val methodFullName =
           methodFullNameForCallExpr(callExpr, viewPathAsSequenceOfNameRefs(pathExpr.path).getOrElse(Nil), name)
         val typeFullName          = typeFullNameForExpr(callExpr)
-        val args                  = callExpr.argList.expr.map(visitExpr)
+        val args                  = callExpr.argList.expr.map(visitRhsExpr)
         val hasSelfReceiver       = callExpr.hasSelfReceiver.isDefined && args.nonEmpty
         val (dispatch, signature) =
           if (hasSelfReceiver && args.head.rootType.exists(isTraitObject)) {
