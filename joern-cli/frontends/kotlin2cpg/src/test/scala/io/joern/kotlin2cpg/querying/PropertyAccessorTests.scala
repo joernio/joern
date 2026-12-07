@@ -80,4 +80,103 @@ class PropertyAccessorTests extends KotlinCode2CpgFixture(withOssDataflow = fals
       hiddenCall.code shouldBe "hidden()"
     }
   }
+
+  "CPG for a companion object property accessor with a body" should {
+    val cpg = code("""
+        |package com.ex
+        |
+        |class Holder {
+        |    companion object {
+        |        val x: Int
+        |            get() = 1
+        |    }
+        |}
+        |""".stripMargin)
+
+    "contain exactly one getter METHOD node on the companion type" in {
+      val List(getter) = cpg.method.nameExact("getX").l
+      getter.fullName shouldBe "com.ex.Holder$Companion.getX:int()"
+      getter.signature shouldBe "int()"
+
+      val List(typeDecl) = cpg.typeDecl.fullNameExact("com.ex.Holder$Companion").l
+      typeDecl.method.nameExact("getX").size shouldBe 1
+    }
+  }
+
+  "CPG for an interface property getter with a body" should {
+    val cpg = code("""
+        |package com.ex
+        |
+        |interface HasValue {
+        |    val x: Int
+        |        get() = 1
+        |}
+        |""".stripMargin)
+
+    "contain exactly one getter METHOD node on the interface" in {
+      val List(getter) = cpg.method.nameExact("getX").l
+      getter.fullName shouldBe "com.ex.HasValue.getX:int()"
+      getter.signature shouldBe "int()"
+
+      val List(typeDecl) = cpg.typeDecl.fullNameExact("com.ex.HasValue").l
+      typeDecl.method.nameExact("getX").size shouldBe 1
+    }
+  }
+
+  "CPG for an extension property getter with a body" should {
+    val cpg = code("""
+        |package com.ex
+        |
+        |val String.longer: Int
+        |    get() = length + 1
+        |""".stripMargin)
+
+    "number the extension receiver parameter like an extension method" in {
+      val List(getter)    = cpg.method.nameExact("getLonger").l
+      val List(thisParam) = getter.parameter.l
+      thisParam.name shouldBe "this"
+      thisParam.index shouldBe 1
+      thisParam.order shouldBe 1
+      thisParam.typeFullName shouldBe "java.lang.String"
+    }
+  }
+
+  "CPG for a package-level property setter with a body" should {
+    val cpg = code("""
+        |package com.ex
+        |
+        |var y: Int = 0
+        |    set(value) { field = value + 1 }
+        |""".stripMargin)
+
+    "contain exactly one setter METHOD node with its value parameter" in {
+      val List(setter) = cpg.method.nameExact("setY").l
+      setter.fullName shouldBe "com.ex.setY:void(int)"
+      setter.signature shouldBe "void(int)"
+
+      val List(param) = setter.parameter.nameExact("value").l
+      param.index shouldBe 1
+      param.order shouldBe 1
+      param.typeFullName shouldBe "int"
+    }
+  }
+
+  "CPG for properties without accessor bodies" should {
+    val cpg = code("""
+        |package com.ex
+        |
+        |class Defaults {
+        |    val a: Int = 1
+        |    var b: Int = 0
+        |        private set
+        |}
+        |""".stripMargin)
+
+    "not contain generated accessor METHOD nodes" in {
+      cpg.method.nameExact("getA").size shouldBe 0
+      cpg.method.nameExact("setA").size shouldBe 0
+      cpg.method.nameExact("getB").size shouldBe 0
+      cpg.method.nameExact("setB").size shouldBe 0
+    }
+  }
 }
