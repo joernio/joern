@@ -91,8 +91,9 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
 
   @tailrec
   private def visitExpr(expr: Expr): Ast = expr match {
-    // NB: ParenExpr has the same adjustments as its inner Expr, so we apply them only once.
+    // NB: ParenExpr/MacroExpr have the same adjustments as their inner Expr, so we apply them only once.
     case parenExpr: ParenExpr => visitExpr(parenExpr.expr)
+    case macroExpr: MacroExpr => visitMacroExpr(macroExpr)
     case _                    =>
       val adjustments = expr.adjustments.getOrElse(Nil)
       val exprAst     = dispatchVisitExpr(expr)
