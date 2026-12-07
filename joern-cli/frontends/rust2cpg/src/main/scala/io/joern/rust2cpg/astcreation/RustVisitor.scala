@@ -1226,7 +1226,12 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
     case matchExpr: MatchExpr                                      => lowerMatchWithResult(matchExpr)
     case blockExpr: BlockExpr if blockExpr.stmtList.expr.isDefined => lowerBlockWithResult(blockExpr)
     case parenExpr: ParenExpr                                      => visitRhsExpr(parenExpr.expr)
-    case _                                                         => visitExpr(rhsExpr)
+    case macroExpr: MacroExpr                                      =>
+      macroExpr.macroCall.macroExpansion match {
+        case Some(expr: Expr) => withMacroCall(macroExpr.macroCall) { visitRhsExpr(expr) }
+        case _                => visitExpr(macroExpr)
+      }
+    case _ => visitExpr(rhsExpr)
   }
 
   // `if cond { then-stmts; then-tail } else { else-stmts; else-tail }` becomes:
