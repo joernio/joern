@@ -6,5 +6,6 @@ object RustOperators {
   val repeatInArray = "<operator>.repeatInArray"
   val await         = "<operator>.await"
   val tryUnwrap     = "<operator>.tryUnwrap"
+  val includeBytes  = "<operator>.includeBytes"
 
 }

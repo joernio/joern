@@ -1,5 +1,6 @@
 package io.joern.rust2cpg.passes.ast
 
+import io.joern.rust2cpg.astcreation.RustOperators
 import io.joern.rust2cpg.testfixtures.{Rust2CpgSuite, RustDefaultTestCpg}
 import io.shiftleft.codepropertygraph.generated.{ControlStructureTypes, DispatchTypes, Operators}
 import io.shiftleft.codepropertygraph.generated.nodes.*
@@ -935,11 +936,14 @@ class MacroTestsWithSysroot extends Rust2CpgSuite(noSysRoot = false) {
       fileName = (Paths.get("src") / "lib.rs").toString
     ).moreCode("foo", fileName = (Paths.get("src") / "b.bin").toString)
 
-    // TODO: since 0.28.3 this macro is no longer expanded, but a built-in.
-    // Unknown for now, to be rewritten later as needed.
-    "become an unknown node" in {
-      inside(cpg.unknown.l) { case includeBytes :: Nil =>
+    "have correct includeBytes call" in {
+      inside(cpg.call.nameExact(RustOperators.includeBytes).l) { case includeBytes :: Nil =>
+        includeBytes.methodFullName shouldBe RustOperators.includeBytes
+        includeBytes.typeFullName shouldBe "&[u8; 2]"
+        // TODO(rust_ast_gen): override ra's text for this macro.
         includeBytes.code shouldBe "k#include_bytes"
+        includeBytes.lineNumber shouldBe Some(2)
+        includeBytes.argument shouldBe empty
       }
     }
   }

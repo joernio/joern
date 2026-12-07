@@ -751,8 +751,10 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
 
   // IncludeBytesExpr =
   //  'include_bytes'
+  // TODO(rust_ast_gen): the argument is still an unparsed TokenTree. NB: can involve other macros, e.g. `concat!(env!("SOMETHING"), "foo")`.
   private def visitIncludeBytesExpr(includeBytesExpr: IncludeBytesExpr): Ast = {
-    notHandledYet(includeBytesExpr)
+    val typeFullName = typeFullNameForExpr(includeBytesExpr)
+    callAst(operatorCallNode(includeBytesExpr, code(includeBytesExpr), RustOperators.includeBytes, Some(typeFullName)))
   }
 
   // Fn =
