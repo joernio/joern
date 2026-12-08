@@ -19,6 +19,7 @@ import org.jetbrains.kotlin.descriptors.DeclarationDescriptor
 import org.jetbrains.kotlin.descriptors.FunctionDescriptor
 import org.jetbrains.kotlin.descriptors.Modality
 import org.jetbrains.kotlin.descriptors.ParameterDescriptor
+import org.jetbrains.kotlin.load.java.JvmAbi
 import org.jetbrains.kotlin.psi.*
 import org.jetbrains.kotlin.resolve.calls.model.KotlinCallArgument
 import org.jetbrains.kotlin.resolve.calls.tower.NewAbstractResolvedCall
@@ -36,7 +37,7 @@ trait AstForFunctionsCreator(implicit withSchemaValidation: ValidationMode) exte
   import AstCreator.ClosureBindingDef
 
   private def createFunctionTypeAndTypeDeclAst(
-    node: KtNamedFunction,
+    node: KtElement,
     methodNode: NewMethod,
     parentNode: NewNode,
     methodName: String,
@@ -65,6 +66,101 @@ trait AstForFunctionsCreator(implicit withSchemaValidation: ValidationMode) exte
     } else {
       Ast(functionTypeDeclNode)
     }
+  }
+
+  private def functionParameterAsts(
+    node: KtElement,
+    funcDesc: FunctionDescriptor,
+    valueParameters: Seq[KtParameter]
+  ): Seq[Ast] = {
+    val isExtensionMethod  = funcDesc.getExtensionReceiverParameter != null
+    val needsThisParameter = funcDesc.getDispatchReceiverParameter != null || isExtensionMethod
+    val thisParameterAsts  = if (needsThisParameter) {
+      val receiverType =
+        if (funcDesc.getDispatchReceiverParameter != null) {
+          funcDesc.getDispatchReceiverParameter.getType
+        } else {
+          funcDesc.getExtensionReceiverParameter.getType
+        }
+      val typeDeclFullName = nameRenderer.typeFullName(receiverType).getOrElse(TypeConstants.Any)
+      registerType(typeDeclFullName)
+      val thisParam = parameterInNode(
+        node,
+        Constants.ThisName,
+        Constants.ThisName,
+        index = 0,
+        isVariadic = false,
+        typeFullName = Option(typeDeclFullName),
+        dynamicTypeHintFullName = Seq(typeDeclFullName),
+        evaluationStrategy = EvaluationStrategies.BY_SHARING
+      )
+      if (isExtensionMethod) {
+        thisParam.order(1)
+        thisParam.index(1)
+      }
+      scope.addToScope(Constants.ThisName, thisParam)
+      List(Ast(thisParam))
+    } else {
+      List.empty
+    }
+
+    val valueParamStartIndex =
+      if (isExtensionMethod) {
+        2
+      } else {
+        1
+      }
+    val methodParametersAsts = withIndex(valueParameters) { (param, idx) =>
+      astForParameter(param, valueParamStartIndex + idx - 1)
+    }
+    thisParameterAsts ++ methodParametersAsts
+  }
+
+  private def functionBodyAst(node: KtDeclarationWithBody, localsForCaptured: List[NewLocal] = List()): Ast = {
+    Option(node.getBodyBlockExpression) match {
+      case Some(bodyBlockExpression) =>
+        astForBlock(bodyBlockExpression, localsForCaptures = localsForCaptured)
+      case None =>
+        Option(node.getBodyExpression)
+          .map { expr =>
+            val bodyBlock      = blockNode(expr, code(expr), TypeConstants.Any)
+            val asts           = astsForExpression(expr)
+            val blockChildAsts =
+              if (asts.nonEmpty) {
+                val allStatementsButLast = asts.dropRight(1)
+                val lastStatementAst     = asts.lastOption.getOrElse(Ast(unknownNode(expr, Constants.Empty)))
+                val returnAst_           = returnAst(returnNode(expr, Constants.RetCode), Seq(lastStatementAst))
+                (allStatementsButLast ++ Seq(returnAst_)).toList
+              } else {
+                List()
+              }
+            blockAst(bodyBlock, localsForCaptured.map(Ast(_)) ++ blockChildAsts)
+          }
+          .getOrElse {
+            blockAst(blockNode(node, "<empty>", TypeConstants.Any), localsForCaptured.map(Ast(_)))
+          }
+    }
+  }
+
+  private def methodReturnAndModifiers(
+    node: KtElement,
+    funcDesc: FunctionDescriptor,
+    explicitTypeName: String,
+    withVirtualModifier: Boolean
+  ): (NewMethodReturn, List[NewModifier]) = {
+    val typeFullName      = registerType(nameRenderer.typeFullName(funcDesc.getReturnType).getOrElse(explicitTypeName))
+    val _methodReturnNode = methodReturnNode(node, typeFullName)
+
+    val visibilityModifier = modifierNode(node, modifierTypeForVisibility(funcDesc.getVisibility))
+    val modifierNodes      =
+      if (withVirtualModifier) Seq(modifierNode(node, ModifierTypes.VIRTUAL))
+      else Seq()
+    val modifiers = if (funcDesc.getModality == Modality.ABSTRACT) {
+      List(visibilityModifier) ++ modifierNodes :+ modifierNode(node, ModifierTypes.ABSTRACT)
+    } else {
+      List(visibilityModifier) ++ modifierNodes
+    }
+    (_methodReturnNode, modifiers)
   }
 
   def astForMethod(ktFn: KtNamedFunction, withVirtualModifier: Boolean = false): Ast = {
@@ -115,74 +211,8 @@ trait AstForFunctionsCreator(implicit withSchemaValidation: ValidationMode) exte
 
     methodAstParentStack.push(_methodNode)
 
-    val isExtensionMethod = funcDesc.getExtensionReceiverParameter != null
-
-    val needsThisParameter = funcDesc.getDispatchReceiverParameter != null ||
-      isExtensionMethod
-
-    val thisParameterAsts = if (needsThisParameter) {
-      val typeDeclFullName =
-        if (funcDesc.getDispatchReceiverParameter != null) {
-          nameRenderer.typeFullName(funcDesc.getDispatchReceiverParameter.getType).getOrElse(TypeConstants.Any)
-        } else {
-          nameRenderer.typeFullName(funcDesc.getExtensionReceiverParameter.getType).getOrElse(TypeConstants.Any)
-        }
-
-      registerType(typeDeclFullName)
-
-      val thisParam = parameterInNode(
-        ktFn,
-        Constants.ThisName,
-        Constants.ThisName,
-        index = 0,
-        isVariadic = false,
-        typeFullName = Option(typeDeclFullName),
-        dynamicTypeHintFullName = Seq(typeDeclFullName),
-        evaluationStrategy = EvaluationStrategies.BY_SHARING
-      )
-      if (isExtensionMethod) {
-        thisParam.order(1)
-        thisParam.index(1)
-      }
-      scope.addToScope(Constants.ThisName, thisParam)
-      List(Ast(thisParam))
-    } else {
-      List.empty
-    }
-
-    val valueParamStartIndex =
-      if (isExtensionMethod) {
-        2
-      } else {
-        1
-      }
-
-    val methodParametersAsts =
-      withIndex(ktFn.getValueParameters.asScala.toSeq) { (p, idx) =>
-        astForParameter(p, valueParamStartIndex + idx - 1)
-      }
-    val bodyAst = Option(ktFn.getBodyBlockExpression) match {
-      case Some(bodyBlockExpression) =>
-        astForBlock(bodyBlockExpression, localsForCaptures = localsForCaptured)
-      case None =>
-        Option(ktFn.getBodyExpression)
-          .map { expr =>
-            val bodyBlock      = blockNode(expr, code(expr), TypeConstants.Any)
-            val asts           = astsForExpression(expr)
-            val blockChildAsts =
-              if (asts.nonEmpty) {
-                val allStatementsButLast = asts.dropRight(1)
-                val lastStatementAst     = asts.lastOption.getOrElse(Ast(unknownNode(expr, Constants.Empty)))
-                val returnAst_           = returnAst(returnNode(expr, Constants.RetCode), Seq(lastStatementAst))
-                (allStatementsButLast ++ Seq(returnAst_)).toList
-              } else List()
-            blockAst(bodyBlock, localsForCaptured.map(Ast(_)) ++ blockChildAsts)
-          }
-          .getOrElse {
-            val bodyBlock = blockNode(ktFn, "<empty>", TypeConstants.Any)
-            blockAst(bodyBlock, localsForCaptured.map(Ast(_)))
-          }
-    }
+    val parameterAsts = functionParameterAsts(ktFn, funcDesc, ktFn.getValueParameters.asScala.toSeq)
+    val bodyAst       = functionBodyAst(ktFn, localsForCaptured)
     methodAstParentStack.pop()
     scope.popScope()
 
@@ -191,23 +221,9 @@ trait AstForFunctionsCreator(implicit withSchemaValidation: ValidationMode) exte
     }
     closureBindingDefs.foreach(closureBindingDefQueue.prepend)
 
-    val explicitTypeName  = Option(ktFn.getTypeReference).map(_.getText).getOrElse(TypeConstants.Any)
-    val typeFullName      = registerType(nameRenderer.typeFullName(funcDesc.getReturnType).getOrElse(explicitTypeName))
-    val _methodReturnNode = methodReturnNode(ktFn, typeFullName)
-
-    val visibilityModifierType =
-      modifierTypeForVisibility(funcDesc.getVisibility)
-    val visibilityModifier = modifierNode(ktFn, visibilityModifierType)
-
-    val modifierNodes =
-      if (withVirtualModifier) Seq(modifierNode(ktFn, ModifierTypes.VIRTUAL))
-      else Seq()
-
-    val modifiers = if (funcDesc.getModality == Modality.ABSTRACT) {
-      List(visibilityModifier) ++ modifierNodes :+ modifierNode(ktFn, ModifierTypes.ABSTRACT)
-    } else {
-      List(visibilityModifier) ++ modifierNodes
-    }
+    val explicitTypeName               = Option(ktFn.getTypeReference).map(_.getText).getOrElse(TypeConstants.Any)
+    val (_methodReturnNode, modifiers) =
+      methodReturnAndModifiers(ktFn, funcDesc, explicitTypeName, withVirtualModifier)
 
     val functionTypeAndTypeDeclAst = createFunctionTypeAndTypeDeclAst(
       ktFn,
@@ -221,9 +237,64 @@ trait AstForFunctionsCreator(implicit withSchemaValidation: ValidationMode) exte
     Ast.storeInDiffGraph(functionTypeAndTypeDeclAst, diffGraph)
 
     val annotationEntries = ktFn.getAnnotationEntries.asScala.map(astForAnnotationEntry).toSeq
-    methodAst(_methodNode, thisParameterAsts ++ methodParametersAsts, bodyAst, _methodReturnNode, modifiers)
+    methodAst(_methodNode, parameterAsts, bodyAst, _methodReturnNode, modifiers)
       .withChildren(annotationEntries)
       .withChildren(methodRefForCapture.map(Ast(_)).toSeq)
+  }
+
+  def astForPropertyAccessor(
+    accessor: KtPropertyAccessor,
+    containingTypeFullName: Option[String] = None,
+    withVirtualModifier: Boolean = false
+  ): Option[Ast] = {
+    Option
+      .when(accessor.hasBody)(accessor)
+      .flatMap(accessorWithBody => bindingUtils.getPropertyAccessorDesc(accessorWithBody))
+      .map { funcDesc =>
+        val propertyName = Option(accessor.getProperty.getName).getOrElse(TypeConstants.Any)
+        val methodName   =
+          if (accessor.isGetter) {
+            JvmAbi.getterName(propertyName)
+          } else {
+            JvmAbi.setterName(propertyName)
+          }
+        val ownerFullName = nameRenderer
+          .descFullName(funcDesc.getCorrespondingProperty.getContainingDeclaration)
+          .orElse(containingTypeFullName)
+          .getOrElse(Defines.UnresolvedNamespace)
+        val signature = nameRenderer
+          .funcDescSignature(funcDesc)
+          .getOrElse(s"${Defines.UnresolvedSignature}(${accessor.getValueParameters.size()})")
+        val fullName = nameRenderer.combineFunctionFullName(s"$ownerFullName.$methodName", signature)
+
+        val _methodNode = methodNode(accessor, methodName, fullName, signature, relativizedPath)
+        scope.pushNewScope(_methodNode)
+        methodAstParentStack.push(_methodNode)
+
+        val parameterAsts = functionParameterAsts(accessor, funcDesc, accessor.getValueParameters.asScala.toSeq)
+        val bodyAst       = functionBodyAst(accessor)
+        methodAstParentStack.pop()
+        scope.popScope()
+
+        val explicitTypeName = Option(accessor.getTypeReference).map(_.getText).getOrElse(TypeConstants.Any)
+        val (_methodReturnNode, modifiers) =
+          methodReturnAndModifiers(accessor, funcDesc, explicitTypeName, withVirtualModifier)
+
+        val functionTypeAndTypeDeclAst = createFunctionTypeAndTypeDeclAst(
+          accessor,
+          _methodNode,
+          methodAstParentStack.head,
+          methodName,
+          fullName,
+          signature,
+          relativizedPath
+        )
+        Ast.storeInDiffGraph(functionTypeAndTypeDeclAst, diffGraph)
+
+        val annotationEntries = accessor.getAnnotationEntries.asScala.map(astForAnnotationEntry).toSeq
+        methodAst(_methodNode, parameterAsts, bodyAst, _methodReturnNode, modifiers)
+          .withChildren(annotationEntries)
+      }
   }
 
   private def astsForDestructuring(param: KtParameter, backingParamName: Option[String] = None): Seq[Ast] = {
