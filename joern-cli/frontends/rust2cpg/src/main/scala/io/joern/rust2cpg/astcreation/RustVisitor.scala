@@ -1792,7 +1792,7 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
   private def lowerArrayInitializerExpr(arrayExpr: ArrayExpr): Ast = {
     val typeFullName = typeFullNameForExpr(arrayExpr)
     val callNode     = operatorCallNode(arrayExpr, code(arrayExpr), Operators.arrayInitializer, Some(typeFullName))
-    callAst(callNode, arrayExpr.expr.map(visitExpr))
+    callAst(callNode, arrayExpr.expr.map(visitRhsExpr))
   }
 
   private def lowerRepeatInArrayExpr(arrayExpr: ArrayExpr): Ast = {
