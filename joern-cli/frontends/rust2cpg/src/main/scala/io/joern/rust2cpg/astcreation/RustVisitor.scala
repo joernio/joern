@@ -962,7 +962,7 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
       signature = Some(fnTrait),
       typeFullName = Some(typeFullNameForExpr(callExpr))
     )
-    val args = callExpr.argList.expr.map(visitExpr)
+    val args = callExpr.argList.expr.map(visitRhsExpr)
 
     // NB: with sysroot, there's a `&` adjustment, making the receiver have type `&T` instead of `T`, and
     // we only add bindings to `T`. Hence dispatchVisitExpr instead of visitExpr.
@@ -1875,7 +1875,7 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
         signature,
         Some(typeFullName)
       )
-    val args = methodCallExpr.argList.expr.map(visitExpr)
+    val args = methodCallExpr.argList.expr.map(visitRhsExpr)
     callAst(call, args, base = Some(receiverAst))
   }
 
