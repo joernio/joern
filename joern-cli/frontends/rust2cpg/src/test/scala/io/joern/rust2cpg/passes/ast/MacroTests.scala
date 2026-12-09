@@ -179,9 +179,11 @@ class MacroTests extends Rust2CpgSuite(noSysRoot = true) {
         |""".stripMargin)
 
     "have correct locals" in {
-      inside(cpg.local.sortBy(_.name).l) { case tmpLocal :: sLocal :: xLocal :: Nil =>
-        tmpLocal.name shouldBe "<tmp>0"
-        tmpLocal.typeFullName shouldBe "i32"
+      inside(cpg.local.sortBy(_.name).l) { case tmp0Local :: tmp1Local :: sLocal :: xLocal :: Nil =>
+        tmp0Local.name shouldBe "<tmp>0"
+        tmp0Local.typeFullName shouldBe "i32"
+        tmp1Local.name shouldBe "<tmp>1"
+        tmp1Local.typeFullName shouldBe "i32"
         sLocal.name shouldBe "s"
         sLocal.typeFullName shouldBe "i32"
         xLocal.name shouldBe "x"
@@ -194,7 +196,8 @@ class MacroTests extends Rust2CpgSuite(noSysRoot = true) {
         "let x = { three!() };",
         "<tmp>0 = three!()",
         "let mut s = 1;",
-        "s+=2"
+        "s+=2",
+        "<tmp>1 = s"
       )
     }
 
@@ -209,17 +212,60 @@ class MacroTests extends Rust2CpgSuite(noSysRoot = true) {
             three.code shouldBe "three!()"
             three.typeFullName shouldBe "i32"
             inside(three.astChildren.l) {
-              case (local: Local) :: (assign: Call) :: (assignPlus: Call) :: (ident: Identifier) :: Nil =>
-                local.name shouldBe "s"
-                assign.code shouldBe "let mut s = 1;"
-                assign.methodFullName shouldBe Operators.assignment
-                assignPlus.code shouldBe "s+=2"
-                assignPlus.methodFullName shouldBe Operators.assignmentPlus
-                ident.name shouldBe "s"
-                ident.typeFullName shouldBe "i32"
+              case Local(name = "<tmp>1", typeFullName = "i32") ::
+                  Local(name = "s", typeFullName = "i32") ::
+                  Call(code = "let mut s = 1;", methodFullName = Operators.assignment) ::
+                  Call(code = "s+=2", methodFullName = Operators.assignmentPlus) ::
+                  Call(code = "<tmp>1 = s", methodFullName = Operators.assignment) ::
+                  Identifier(name = "<tmp>1", typeFullName = "i32") ::
+                  Nil =>
+                succeed
             }
           }
       }
+    }
+  }
+
+  "macro call expanding to multiple statements with if-else tail" should {
+    val cpg = code("""
+        |macro_rules! pick { ($c:expr) => { let s = 1; if $c { s } else { 2 } }; }
+        |fn main(c: bool) -> i32 {
+        | pick!(c)
+        |}
+        |""".stripMargin)
+
+    "have correct children" in {
+      inside(cpg.ret.astChildren.l) { case (block: Block) :: Nil =>
+        inside(block.astChildren.l) {
+          case Local(name = "<tmp>0", typeFullName = "i32") ::
+              Local(name = "s", typeFullName = "i32") ::
+              Call(code = "let s = 1;", methodFullName = Operators.assignment) ::
+              (tmpAssign: Call) ::
+              Identifier(name = "<tmp>0", typeFullName = "i32") ::
+              Nil =>
+            tmpAssign.methodFullName shouldBe Operators.assignment
+            tmpAssign.code shouldBe "<tmp>0 = if c {\n    s\n}else {\n    2\n}"
+            inside(tmpAssign.argument(2)) { case ifBlock: Block =>
+              inside(ifBlock.astChildren.l) {
+                case Local(name = "<tmp>1", typeFullName = "i32") ::
+                    ControlStructure(
+                      controlStructureType = ControlStructureTypes.IF,
+                      code = "if c {\n    s\n}else {\n    2\n}"
+                    ) ::
+                    Identifier(name = "<tmp>1", typeFullName = "i32") :: Nil =>
+                  succeed
+              }
+            }
+        }
+      }
+    }
+
+    "have correct then-branch" in {
+      cpg.ifBlock.whenTrue.isBlock.astChildren.isCall.isAssignment.code.l shouldBe List("<tmp>1 = s")
+    }
+
+    "have correct else-branch" in {
+      cpg.ifBlock.whenFalse.isBlock.astChildren.isCall.isAssignment.code.l shouldBe List("<tmp>1 = 2")
     }
   }
 

@@ -1230,8 +1230,17 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
     case parenExpr: ParenExpr                                      => visitRhsExpr(parenExpr.expr)
     case macroExpr: MacroExpr                                      =>
       macroExpr.macroCall.macroExpansion match {
-        case Some(expr: Expr) => withMacroCall(macroExpr.macroCall) { visitRhsExpr(expr) }
-        case _                => visitExpr(macroExpr)
+        case Some(expr: Expr)             => withMacroCall(macroExpr.macroCall) { visitRhsExpr(expr) }
+        case Some(macroStmts: MacroStmts) =>
+          (macroStmts.stmt, macroStmts.expr) match {
+            case (Nil, Some(tailExpr)) =>
+              withMacroCall(macroExpr.macroCall) { visitRhsExpr(tailExpr) }
+            case (stmts, Some(tailExpr)) =>
+              withMacroCall(macroExpr.macroCall) { lowerMacroStmtsWithResult(macroExpr, stmts, tailExpr) }
+            case (_, None) =>
+              visitExpr(macroExpr)
+          }
+        case _ => visitExpr(macroExpr)
       }
     case _ => visitExpr(rhsExpr)
   }
@@ -1307,6 +1316,32 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
     blockAst(
       blockNode = blockNode(blockExpr, code(blockExpr), typeFullName),
       statements = tmpLocalAst +: stmtAsts.toList :+ mkTmpIdentAst()
+    )
+  }
+
+  // `m!()` which expands to `stmts; tail` becomes:
+  // BLOCK {
+  //   LOCAL tmp
+  //   stmts
+  //   tmp = tail
+  //   tmp
+  // }
+  private def lowerMacroStmtsWithResult(macroExpr: MacroExpr, stmts: Seq[Stmt], tailExpr: Expr): Ast = {
+    val tmpName       = contextStack.nextTmpName()
+    val typeFullName  = typeFullNameForExpr(macroExpr)
+    val tmpLocalAst   = localAst(macroExpr, tmpName, tmpName, typeFullName)
+    val mkTmpIdentAst = () => identifierAst(macroExpr, tmpName, tmpName, typeFullName)
+    val stmtAsts      = stmts.flatMap(visitStmt)
+
+    val tmpAssignAst =
+      callAst(
+        callNode = assignmentNode(tailExpr, s"$tmpName = ${code(tailExpr)}"),
+        arguments = Seq(mkTmpIdentAst(), visitRhsExpr(tailExpr))
+      )
+
+    blockAst(
+      blockNode = blockNode(macroExpr, code(macroExpr), typeFullName),
+      statements = tmpLocalAst +: stmtAsts.toList :+ tmpAssignAst :+ mkTmpIdentAst()
     )
   }
 
