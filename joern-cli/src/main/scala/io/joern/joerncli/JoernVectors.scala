@@ -1,12 +1,13 @@
 package io.joern.joerncli
 
-import io.joern.joerncli.CpgBasedTool.exitIfInvalid
 import io.shiftleft.codepropertygraph.generated.Cpg
 import io.shiftleft.codepropertygraph.generated.PropertyNames
 import io.shiftleft.codepropertygraph.generated.nodes.{AstNode, Method}
 import io.shiftleft.semanticcpg.language.*
 import io.shiftleft.semanticcpg.utils.JsonRenderer
 
+import java.io.PrintStream
+import java.nio.file.{Files, Paths}
 import scala.collection.mutable
 import scala.jdk.CollectionConverters.*
 import scala.util.Using
@@ -128,33 +129,56 @@ object JoernVectors {
 
   private[joerncli] val jsonRenderer = new JsonRenderer()
 
-  case class Config(cpgFileName: String = "cpg.bin", outDir: String = "out", dimToFeature: Boolean = false)
+  /** @param outFile
+    *   the file to write the JSON document to. If empty, it is written to stdout.
+    */
+  case class Config(cpgFileName: String = "cpg.bin", outFile: Option[String] = None, dimToFeature: Boolean = false)
 
-  def main(args: Array[String]) = {
+  def main(args: Array[String]): Unit = {
     parseConfig(args).foreach { config =>
-      exitIfInvalid(config.outDir, config.cpgFileName)
-      Using.resource(CpgBasedTool.loadFromFile(config.cpgFileName)) { cpg =>
-        val generator = new BagOfPropertiesForNodes()
-        val embedding = generator.embed(cpg)
-        println("{")
-        println("\"objects\":")
-        traversalToJson(embedding.objects, generator.defaultToString)
-        if (config.dimToFeature) {
-          println(",\"dimToFeature\": ")
-          println(generator.defaultToString(embedding.dimToStructure))
-        }
-        println(",\"vectors\":")
-        traversalToJson(embedding.vectors, generator.vectorToString)
-        println(",\"edges\":")
-        traversalToJson(
-          cpg.graph.allEdges.map { edge =>
-            Map("src" -> edge.src.id, "dst" -> edge.dst.id, "label" -> edge.label)
-          },
-          generator.defaultToString
-        )
-        println("}")
-      }
+      validate(config).left.foreach(CpgBasedTool.exitWithError)
+      run(config)
     }
+  }
+
+  /** Checks the config for problems that can be detected before reading the CPG or touching the output file. */
+  private[joerncli] def validate(config: Config): Either[String, Unit] = {
+    if (Files.notExists(Paths.get(config.cpgFileName)))
+      Left(s"CPG at ${config.cpgFileName} does not exist.")
+    else
+      CpgBasedTool.validateOutFile(config.outFile)
+  }
+
+  /** Computes the vectors for the CPG in `config.cpgFileName` and writes them as JSON to `config.outFile`, or to stdout
+    * if no output file is configured.
+    */
+  private[joerncli] def run(config: Config): Unit = {
+    Using.resource(CpgBasedTool.loadFromFile(config.cpgFileName)) { cpg =>
+      CpgBasedTool.withOutput(config.outFile)(out => writeVectors(cpg, config.dimToFeature, out))
+    }
+  }
+
+  private def writeVectors(cpg: Cpg, dimToFeature: Boolean, out: PrintStream): Unit = {
+    val generator = new BagOfPropertiesForNodes()
+    val embedding = generator.embed(cpg)
+    out.println("{")
+    out.println("\"objects\":")
+    traversalToJson(embedding.objects, generator.defaultToString, out)
+    if (dimToFeature) {
+      out.println(",\"dimToFeature\": ")
+      out.println(generator.defaultToString(embedding.dimToStructure))
+    }
+    out.println(",\"vectors\":")
+    traversalToJson(embedding.vectors, generator.vectorToString, out)
+    out.println(",\"edges\":")
+    traversalToJson(
+      cpg.graph.allEdges.map { edge =>
+        Map("src" -> edge.src.id, "dst" -> edge.dst.id, "label" -> edge.label)
+      },
+      generator.defaultToString,
+      out
+    )
+    out.println("}")
   }
 
   private def parseConfig(args: Array[String]): Option[Config] =
@@ -166,18 +190,18 @@ object JoernVectors {
         .optional()
         .action((x, c) => c.copy(cpgFileName = x))
       opt[String]('o', "out")
-        .text("output directory - will be created and must not yet exist")
-        .action((x, c) => c.copy(outDir = x))
+        .text("output file - must not yet exist, parent directories are created. Defaults to stdout")
+        .action((file, config) => config.copy(outFile = Some(file)))
       opt[Unit]("features")
         .text("Provide map from dimensions to features")
         .action((_, c) => c.copy(dimToFeature = true))
     }.parse(args, Config())
 
-  private def traversalToJson[X](trav: Iterator[X], vectorToString: X => String): Unit = {
-    println("[")
-    trav.nextOption().foreach { vector => print(vectorToString(vector)) }
-    trav.foreach { vector => print(",\n" + vectorToString(vector)) }
-    println("]")
+  private def traversalToJson[X](trav: Iterator[X], vectorToString: X => String, out: PrintStream): Unit = {
+    out.println("[")
+    trav.nextOption().foreach { vector => out.print(vectorToString(vector)) }
+    trav.foreach { vector => out.print(",\n" + vectorToString(vector)) }
+    out.println("]")
   }
 
 }
