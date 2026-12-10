@@ -3,7 +3,7 @@ package io.joern.x2cpg
 import io.joern.x2cpg.X2Cpg.applyDefaultOverlays
 import io.joern.x2cpg.layers.{Base, CallGraph, ControlFlow, TypeRelations}
 import io.joern.x2cpg.report.{ReportMode, RunStatus, ScanReport}
-import io.joern.x2cpg.utils.Environment
+import io.joern.x2cpg.utils.{Environment, JoernVersion}
 import io.joern.x2cpg.utils.server.FrontendHTTPServer
 import io.shiftleft.codepropertygraph.generated.Cpg
 import io.shiftleft.semanticcpg.layers.{LayerCreator, LayerCreatorContext}
@@ -286,12 +286,7 @@ object X2CpgFrontend {
 
   def name(frontend: X2CpgFrontend): String = frontend.getClass.getSimpleName.stripSuffix("$")
 
-  def version(frontend: X2CpgFrontend): String = {
-    // We only have a proper version there if joern was build using sbt assembly. Otherwise, it might be null.
-    Option(frontend.getClass.getPackage.getImplementationVersion)
-      .map(implVersion => s"v$implVersion")
-      .getOrElse("local build")
-  }
+  def version(frontend: X2CpgFrontend): String = JoernVersion.version
 }
 
 object X2Cpg {
@@ -317,7 +312,7 @@ object X2Cpg {
 
   /** Create a command line parser that can be extended to add options specific for the frontend.
     */
-  private def commandLineParser[R <: X2CpgConfig[R]](frontendSpecific: OParser[?, R]): OParser[?, R] = {
+  private[x2cpg] def commandLineParser[R <: X2CpgConfig[R]](frontendSpecific: OParser[?, R]): OParser[?, R] = {
     val builder = OParser.builder[R]
     import builder.*
     OParser.sequence(
@@ -379,6 +374,7 @@ object X2Cpg {
         .hidden()
         .text("currently unused option that will replace enable-file-content"),
       help("help").text("display this help message"),
+      JoernVersion.parserOptions[R],
       frontendSpecific
     )
   }

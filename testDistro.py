@@ -207,7 +207,13 @@ class TestRunner:
     def scan_test(self):
         """Test scanning functionality"""
         self.clean_workspace()
-        
+
+        # --version must print the version and nothing else, i.e. not the launcher's "Writing logs to" message.
+        proc = self.run_command([self.joern_scan_exe, "--version"], "Joern-scan --version")
+        version_lines = proc.stdout.strip().splitlines()
+        if len(version_lines) != 1 or not version_lines[0].startswith("joern "):
+            raise RuntimeError(f"Unexpected output of joern-scan --version: {proc.stdout!r}")
+
         with tempfile.TemporaryDirectory() as tmp_dir:
             foo_path = Path(tmp_dir) / "foo"
             foo_path.mkdir()

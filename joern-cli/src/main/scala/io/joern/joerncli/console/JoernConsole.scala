@@ -6,6 +6,7 @@ import io.joern.console.{Console, ConsoleConfig, InstallConfig}
 import io.joern.dataflowengineoss.layers.dataflows.{OssDataFlow, OssDataFlowOptions}
 import io.joern.dataflowengineoss.queryengine.EngineContext
 import io.joern.dataflowengineoss.semanticsloader.Semantics
+import io.joern.x2cpg.utils.JoernVersion
 import io.shiftleft.codepropertygraph.generated.Cpg
 
 import java.nio.file.Path
@@ -68,8 +69,8 @@ object JoernConsole {
         |$helpMsg
       """.stripMargin
 
-  def version: String =
-    getClass.getPackage.getImplementationVersion
+  /** Also available in the shell, as `version`. */
+  def version: String = JoernVersion.version
 
   private def helpMsg: String =
     s"""Type `help` to begin""".stripMargin

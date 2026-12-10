@@ -7,6 +7,7 @@ import io.joern.dataflowengineoss.semanticsloader.{NoSemantics, Semantics}
 import io.joern.joerncli.JoernScan.getQueriesFromQueryDb
 import io.joern.joerncli.Scan.{allTag, defaultTag}
 import io.joern.joerncli.console.ReplBridge
+import io.joern.x2cpg.utils.JoernOptionParser
 import io.shiftleft.codepropertygraph.generated.Languages
 import io.shiftleft.semanticcpg.language.locationCreator
 import io.shiftleft.semanticcpg.layers.{LayerCreator, LayerCreatorContext, LayerCreatorOptions}
@@ -43,8 +44,6 @@ case class JoernScanConfig(
 object JoernScan extends BridgeBase {
   override val applicationName = "joern"
 
-  val implementationVersion: String = getClass.getPackage.getImplementationVersion
-
   def main(args: Array[String]): Unit = {
     val (scanArgs, frontendArgs) = CpgBasedTool.splitArgs(args)
     optionParser.parse(scanArgs, JoernScanConfig()) match {
@@ -53,10 +52,10 @@ object JoernScan extends BridgeBase {
     }
   }
 
-  val optionParser: OptionParser[JoernScanConfig] = new scopt.OptionParser[JoernScanConfig]("joern-scan") {
-    head(
-      s"Creates a code property graph and scans it with queries from installed bundles.\nVersion: `$implementationVersion`"
-    )
+  val optionParser: OptionParser[JoernScanConfig] = new JoernOptionParser[JoernScanConfig](
+    "joern-scan",
+    "Creates a code property graph and scans it with queries from installed bundles."
+  ) {
     help("help")
       .text("Prints this usage text")
 

@@ -1,5 +1,6 @@
 package io.joern.joerncli
 
+import io.joern.x2cpg.utils.JoernOptionParser
 import io.shiftleft.codepropertygraph.generated.Cpg
 import io.shiftleft.codepropertygraph.generated.PropertyNames
 import io.shiftleft.codepropertygraph.generated.nodes.{AstNode, Method}
@@ -182,8 +183,7 @@ object JoernVectors {
   }
 
   private def parseConfig(args: Array[String]): Option[Config] =
-    new scopt.OptionParser[Config]("joern-vectors") {
-      head("Extract vector representations of code from CPG")
+    new JoernOptionParser[Config]("joern-vectors", "Extract vector representations of code from CPG") {
       help("help")
       arg[String]("cpg")
         .text("input CPG file name - defaults to `cpg.bin`")

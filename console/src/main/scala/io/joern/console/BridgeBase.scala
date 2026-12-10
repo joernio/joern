@@ -1,5 +1,6 @@
 package io.joern.console
 
+import io.joern.x2cpg.utils.JoernOptionParser
 import io.shiftleft.codepropertygraph.generated.Languages
 import io.shiftleft.semanticcpg.utils.FileUtil
 import io.shiftleft.semanticcpg.utils.FileUtil.*
@@ -57,7 +58,7 @@ trait BridgeBase extends InteractiveShell with ScriptExecution with PluginHandli
   def applicationName: String
 
   protected def parseConfig(args: Array[String]): Config = {
-    val parser = new scopt.OptionParser[Config](applicationName) {
+    val parser = new JoernOptionParser[Config](applicationName) {
       override def errorOnUnknownArgument = false
 
       note("Script execution")

@@ -4,6 +4,7 @@ import io.joern.dataflowengineoss.DefaultSemantics
 import io.joern.dataflowengineoss.language.*
 import io.joern.dataflowengineoss.queryengine.{EngineConfig, EngineContext}
 import io.joern.dataflowengineoss.semanticsloader.Semantics
+import io.joern.x2cpg.utils.JoernOptionParser
 import io.shiftleft.codepropertygraph.generated.Cpg
 import io.shiftleft.codepropertygraph.generated.nodes.MethodParameterIn
 import io.shiftleft.semanticcpg.language.*
@@ -83,8 +84,7 @@ object JoernFlow {
   }
 
   private[joerncli] def parseConfig(args: Array[String]): Option[FlowConfig] = {
-    new scopt.OptionParser[FlowConfig]("joern-flow") {
-      head("Find flows")
+    new JoernOptionParser[FlowConfig]("joern-flow", "Find flows") {
       help("help")
 
       arg[String]("src")

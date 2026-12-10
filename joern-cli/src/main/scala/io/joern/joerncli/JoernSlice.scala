@@ -4,6 +4,7 @@ import io.joern.dataflowengineoss.layers.dataflows.{OssDataFlow, OssDataFlowOpti
 import io.joern.joerncli.JoernParse.ParserConfig
 import io.joern.x2cpg.X2Cpg
 import io.joern.x2cpg.layers.Base
+import io.joern.x2cpg.utils.JoernOptionParser
 import io.shiftleft.semanticcpg.utils.FileUtil.*
 
 import io.shiftleft.codepropertygraph.generated.Cpg
@@ -18,8 +19,9 @@ object JoernSlice {
 
   import io.joern.dataflowengineoss.slicing.*
 
-  private val configParser = new scopt.OptionParser[BaseConfig[?]]("joern-slice") {
-    head("Extract various slices from the CPG.")
+  private val description = "Extract various slices from the CPG."
+
+  private val configParser = new JoernOptionParser[BaseConfig[?]]("joern-slice", description) {
     help("help")
     arg[String]("cpg")
       .text("input CPG file name, or source code - defaults to `cpg.bin`")
