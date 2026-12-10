@@ -9,7 +9,10 @@ import io.shiftleft.semanticcpg.layers.LayerCreatorContext
 import io.shiftleft.semanticcpg.language.*
 import io.shiftleft.codepropertygraph.cpgloading.CpgLoader
 
+import java.io.{BufferedOutputStream, PrintStream}
+import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Paths}
+import scala.util.Using
 
 object CpgBasedTool {
 
@@ -74,6 +77,28 @@ object CpgBasedTool {
     if (Files.notExists(Paths.get(cpgFileName)))
       exitWithError(s"CPG at $cpgFileName does not exist.")
   }
+
+  /** Checks that the optional `--out` file of a tool is usable: it must not exist yet, so nothing is overwritten. */
+  def validateOutFile(outFile: Option[String]): Either[String, Unit] =
+    outFile match {
+      case Some(file) if Files.exists(Paths.get(file)) => Left(s"Output file `$file` already exists.")
+      case _                                           => Right(())
+    }
+
+  /** Runs `write` with a stream for the tool output: the file `outFile`, whose parent directories are created, or
+    * stdout if there is no `outFile`. The file is closed afterwards while stdout is left open.
+    */
+  def withOutput[T](outFile: Option[String])(write: PrintStream => T): T =
+    outFile match {
+      case Some(file) =>
+        val outPath = Paths.get(file).toAbsolutePath
+        Files.createDirectories(outPath.getParent)
+        Using.resource(new PrintStream(new BufferedOutputStream(Files.newOutputStream(outPath)), false, UTF_8))(write)
+      case None =>
+        val result = write(Console.out)
+        Console.out.flush()
+        result
+    }
 
   def exitWithError(msg: String): Unit = {
     System.err.println(s"error: $msg")
