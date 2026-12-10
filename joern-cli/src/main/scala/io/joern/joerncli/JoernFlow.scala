@@ -55,7 +55,7 @@ object JoernFlow {
     }
   }
 
-  private def parseConfig(args: Array[String]): Option[FlowConfig] = {
+  private[joerncli] def parseConfig(args: Array[String]): Option[FlowConfig] = {
     new scopt.OptionParser[FlowConfig]("joern-flow") {
       head("Find flows")
       help("help")
@@ -76,7 +76,7 @@ object JoernFlow {
       opt[Int]("src-param")
         .text("Source parameter")
         .optional()
-        .action((x, c) => c.copy(dstParam = Some(x)))
+        .action((param, config) => config.copy(srcParam = Some(param)))
 
       opt[Int]("dst-param")
         .text("Destination parameter")
