@@ -7,5 +7,6 @@ object RustOperators {
   val await         = "<operator>.await"
   val tryUnwrap     = "<operator>.tryUnwrap"
   val includeBytes  = "<operator>.includeBytes"
+  val cfg           = "<operator>.cfg"
 
 }
