@@ -11,6 +11,7 @@ import io.joern.dataflowengineoss.layers.dataflows.*
 import io.joern.dataflowengineoss.semanticsloader.{NoSemantics, Semantics}
 import io.joern.joerncli.CpgBasedTool.exitIfInvalid
 import io.joern.x2cpg.layers.*
+import io.joern.x2cpg.utils.JoernOptionParser
 import io.shiftleft.codepropertygraph.generated.Cpg
 import io.shiftleft.codepropertygraph.generated.NodeTypes
 import io.shiftleft.semanticcpg.language.*
@@ -92,8 +93,10 @@ object JoernExport {
     unsupportedCombination(config.repr, config.format).toLeft(())
 
   private def parseConfig(args: Array[String]): Option[Config] = {
-    new scopt.OptionParser[Config]("joern-export") {
-      head("Dump intermediate graph representations (or entire graph) of code in a given export format")
+    new JoernOptionParser[Config](
+      "joern-export",
+      "Dump intermediate graph representations (or entire graph) of code in a given export format"
+    ) {
       help("help")
       arg[String]("cpg")
         .text("input CPG file name - defaults to `cpg.bin`")

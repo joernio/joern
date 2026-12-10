@@ -15,9 +15,10 @@ object RunBeforeCode {
       "import _root_.io.shiftleft.semanticcpg.language.*",
       "import scala.jdk.CollectionConverters.*",
       "import _root_.io.shiftleft.semanticcpg.sarif.SarifConfig",
+      "import _root_.io.joern.x2cpg.utils.JoernVersion",
       "implicit val resolver: ICallResolver = NoResolve",
       "implicit val finder: NodeExtensionFinder = DefaultNodeExtensionFinder",
-      "implicit val sarifConfig: SarifConfig = SarifConfig(semanticVersion = Option(version))"
+      "implicit val sarifConfig: SarifConfig = SarifConfig(semanticVersion = JoernVersion.implementationVersion)"
     )
 
   val forInteractiveShell: Seq[String] = {

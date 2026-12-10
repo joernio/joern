@@ -4,6 +4,7 @@ import io.joern.console.cpgcreation.{CpgGenerator, cpgGeneratorForLanguage, gues
 import io.joern.console.{FrontendConfig, InstallConfig}
 import io.joern.joerncli.CpgBasedTool.newCpgCreatedString
 import io.joern.x2cpg.frontendspecific.FrontendArgsDelimitor
+import io.joern.x2cpg.utils.JoernOptionParser
 import io.shiftleft.codepropertygraph.generated.Languages
 import io.shiftleft.semanticcpg.language.*
 
@@ -26,7 +27,7 @@ object JoernParse {
     }
   }
 
-  val optionParser = new scopt.OptionParser[ParserConfig]("joern-parse") {
+  val optionParser = new JoernOptionParser[ParserConfig]("joern-parse") {
     arg[String]("input")
       .optional()
       .text("source file or directory containing source files")
