@@ -813,6 +813,65 @@ class ControlStructureTests extends Rust2CpgSuite(noSysRoot = true) {
     }
   }
 
+  "if-else in method call argument" should {
+    val cpg = code("""
+        |struct S;
+        |impl S { fn m(&self, x: i32) {} }
+        |fn main(s: S, c: bool) {
+        | s.m(if c { 1 } else { 2 });
+        |}
+        |""".stripMargin)
+
+    "have correct if wrapped in a block" in {
+      inside(cpg.call.nameExact("m").argument(1).l) { case (block: Block) :: Nil =>
+        inside(block.astChildren.l) {
+          case Local(name = "<tmp>0", typeFullName = "i32") ::
+              ControlStructure(controlStructureType = ControlStructureTypes.IF, code = "if c { 1 } else { 2 }") ::
+              Identifier(name = "<tmp>0", typeFullName = "i32") ::
+              Nil =>
+            succeed
+        }
+      }
+    }
+
+    "have correct then-branch" in {
+      cpg.ifBlock.whenTrue.isBlock.astChildren.isCall.isAssignment.code.l shouldBe List("<tmp>0 = 1")
+    }
+
+    "have correct else-branch" in {
+      cpg.ifBlock.whenFalse.isBlock.astChildren.isCall.isAssignment.code.l shouldBe List("<tmp>0 = 2")
+    }
+  }
+
+  "if-else in closure call argument" should {
+    val cpg = code("""
+        |fn main(c: bool) {
+        | let f = |x: i32| x;
+        | f(if c { 1 } else { 2 });
+        |}
+        |""".stripMargin)
+
+    "have correct if wrapped in a block" in {
+      inside(cpg.call.nameExact("call").argument(1).l) { case (block: Block) :: Nil =>
+        inside(block.astChildren.l) {
+          case Local(name = "<tmp>0", typeFullName = "i32") ::
+              ControlStructure(controlStructureType = ControlStructureTypes.IF, code = "if c { 1 } else { 2 }") ::
+              Identifier(name = "<tmp>0", typeFullName = "i32") ::
+              Nil =>
+            succeed
+        }
+      }
+    }
+
+    "have correct then-branch" in {
+      cpg.ifBlock.whenTrue.isBlock.astChildren.isCall.isAssignment.code.l shouldBe List("<tmp>0 = 1")
+    }
+
+    "have correct else-branch" in {
+      cpg.ifBlock.whenFalse.isBlock.astChildren.isCall.isAssignment.code.l shouldBe List("<tmp>0 = 2")
+    }
+  }
+
   "if-else in array element" should {
     val cpg = code("""
         |fn main(c: bool) {
