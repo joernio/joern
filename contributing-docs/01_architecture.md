@@ -19,7 +19,7 @@ The modules are the sbt projects listed at the top of [build.sbt](../build.sbt) 
 | `dataflowengineoss` | `dataflowengineoss/` | Open source data flow engine: reaching definitions, taint tracking, semantics, slicing. |
 | Frontends | `joern-cli/frontends/*` | One module per language, see below. |
 | `console` | `console/` | The interactive shell, scripting interface, workspace handling, and the `cpgcreation` package that invokes frontends. |
-| `joerncli` | `joern-cli/` | The `joern`, `joern-parse`, `joern-scan`, `joern-export`, `joern-slice` and `joern-flow` executables. Packages all frontends and the console into the distribution. |
+| `joerncli` | `joern-cli/` | The `joern`, `joern-parse`, `joern-scan`, `joern-export`, `joern-slice`, `joern-flow` and `joern-vectors` executables. Packages all frontends and the console into the distribution. |
 | `querydb` | `querydb/` | Security queries and the scanner behind `joern-scan`. |
 | `linterRules` | `linter-rules/` | Custom scalafix rules, applied to all modules, see [coding style](03_coding_style.md). |
 | `integrationTests` | `integration-tests/` | End-to-end tests, see [integration tests](05_integration_tests.md). |
