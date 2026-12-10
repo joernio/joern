@@ -19,40 +19,47 @@ case class FlowConfig(
 )
 
 object JoernFlow {
-  def main(args: Array[String]) = {
-    parseConfig(args).foreach { config =>
-      def debugOut(msg: String): Unit = {
-        if (config.verbose) {
-          print(msg)
-        }
+  def main(args: Array[String]): Unit = {
+    parseConfig(args).foreach(run)
+  }
+
+  /** Loads the CPG, applies the default and data flow overlays if they are missing, and prints the flows between the
+    * configured sources and sinks.
+    */
+  private[joerncli] def run(config: FlowConfig): Unit = {
+    def debugOut(msg: String): Unit = {
+      if (config.verbose) {
+        print(msg)
       }
-
-      debugOut("Loading graph... ")
-      val cpg = CpgBasedTool.loadFromFile(config.cpgFileName)
-      debugOut("[DONE]\n")
-
-      implicit val resolver: ICallResolver = NoResolve
-      val sources                          = params(cpg, config.srcRegex, config.srcParam)
-      val sinks                            = params(cpg, config.dstRegex, config.dstParam)
-
-      debugOut(s"Number of sources: ${sources.size}\n")
-      debugOut(s"Number of sinks: ${sinks.size}\n")
-
-      implicit val semantics: Semantics = DefaultSemantics()
-      val engineConfig                  = EngineConfig(config.depth)
-      debugOut(s"Analysis depth: ${engineConfig.maxCallDepth}\n")
-      implicit val context: EngineContext = EngineContext(semantics, engineConfig)
-
-      debugOut("Determining flows...")
-      sinks.foreach { s =>
-        List(s).reachableByFlows(sources.iterator).p.foreach(println)
-      }
-      debugOut("[DONE]")
-
-      debugOut("Closing graph... ")
-      cpg.close()
-      debugOut("[DONE]\n")
     }
+
+    debugOut("Loading graph... ")
+    val cpg = CpgBasedTool.loadFromFile(config.cpgFileName)
+    debugOut("[DONE]\n")
+
+    CpgBasedTool.addDataFlowOverlayIfNonExistent(cpg)(DefaultSemantics())
+
+    implicit val resolver: ICallResolver = NoResolve
+    val sources                          = params(cpg, config.srcRegex, config.srcParam)
+    val sinks                            = params(cpg, config.dstRegex, config.dstParam)
+
+    debugOut(s"Number of sources: ${sources.size}\n")
+    debugOut(s"Number of sinks: ${sinks.size}\n")
+
+    implicit val semantics: Semantics = DefaultSemantics()
+    val engineConfig                  = EngineConfig(config.depth)
+    debugOut(s"Analysis depth: ${engineConfig.maxCallDepth}\n")
+    implicit val context: EngineContext = EngineContext(semantics, engineConfig)
+
+    debugOut("Determining flows...")
+    sinks.foreach { sink =>
+      List(sink).reachableByFlows(sources.iterator).p.foreach(println)
+    }
+    debugOut("[DONE]")
+
+    debugOut("Closing graph... ")
+    cpg.close()
+    debugOut("[DONE]\n")
   }
 
   private[joerncli] def parseConfig(args: Array[String]): Option[FlowConfig] = {
