@@ -1001,30 +1001,42 @@ class MacroTestsWithSysroot extends Rust2CpgSuite(noSysRoot = false) {
         |}
         |""".stripMargin)
 
-    // TODO: since 0.28.7 this macro is no longer expanded, but a built-in.
-    // Unknown for now, to be rewritten later as needed.
-    "become an unknown node" in {
-      inside(cpg.unknown.l) { case cfg :: Nil =>
+    "have correct cfg call" in {
+      inside(cpg.call.nameExact(RustOperators.cfg).l) { case cfg :: Nil =>
+        cfg.methodFullName shouldBe RustOperators.cfg
+        cfg.typeFullName shouldBe "bool"
+        // TODO(rust_ast_gen): override ra's text for this macro.
         cfg.code shouldBe "k#cfg(unix)"
+        cfg.lineNumber shouldBe Some(3)
+        cfg.argument shouldBe empty
       }
     }
   }
 
   "cfg! pattern" should {
     val cpg = code("""
-        |fn f(b: bool) {
+        |fn f(b: bool) -> i32 {
         |  match b {
-        |    cfg!(unix) => {}
-        |    _ => {}
+        |    cfg!(unix) => 1,
+        |    _ => 2,
         |  }
         |}
         |""".stripMargin)
 
-    // TODO: since 0.28.7 this macro is no longer expanded, but a built-in.
-    // Unknown for now, to be rewritten later as needed.
-    "become an unknown node" in {
-      inside(cpg.unknown.l) { case cfg :: Nil =>
-        cfg.code shouldBe "k#cfg(unix)"
+    "have correct jump targets" in {
+      inside(cpg.controlStructure.controlStructureTypeExact(ControlStructureTypes.MATCH).whenTrue.astChildren.l) {
+        case (case1: JumpTarget) :: (block1: Block) :: (case2: JumpTarget) :: (block2: Block) :: Nil =>
+          case1.name shouldBe "case cfg!(unix)"
+          case1.code shouldBe "cfg!(unix)"
+          inside(block1.astChildren.l) { case (tmpAssignment: Call) :: Nil =>
+            tmpAssignment.code shouldBe "<tmp>0 = 1"
+          }
+
+          case2.name shouldBe "case _"
+          case2.code shouldBe "_"
+          inside(block2.astChildren.l) { case (tmpAssignment: Call) :: Nil =>
+            tmpAssignment.code shouldBe "<tmp>0 = 2"
+          }
       }
     }
   }

@@ -109,7 +109,7 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
     case breakExpr: BreakExpr           => visitBreakExpr(breakExpr)
     case callExpr: CallExpr             => visitCallExpr(callExpr)
     case castExpr: CastExpr             => visitCastExpr(castExpr)
-    case cfgPredExpr: CfgPredExpr       => notHandledYet(cfgPredExpr)
+    case cfgPredExpr: CfgPredExpr       => visitCfgPredExpr(cfgPredExpr)
     case closureExpr: ClosureExpr       => visitClosureExpr(closureExpr)
     case continueExpr: ContinueExpr     => visitContinueExpr(continueExpr)
     case fieldExpr: FieldExpr           => visitFieldExpr(fieldExpr)
@@ -484,6 +484,7 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
       case slicePat: SlicePat             => createAssignmentsForSlicePattern(slicePat, mkSourceAst)
       case wildcardPat: WildcardPat       => Nil
       case literalPat: LiteralPat         => Nil
+      case cfgPredPat: CfgPredPat         => Nil
       case rangePat: RangePat             => Nil
       case pathPat: PathPat               => Nil
       case refPat: RefPat                 => createAssignmentsForRefPattern(refPat, mkSourceAst)
@@ -755,6 +756,13 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
   private def visitIncludeBytesExpr(includeBytesExpr: IncludeBytesExpr): Ast = {
     val typeFullName = typeFullNameForExpr(includeBytesExpr)
     callAst(operatorCallNode(includeBytesExpr, code(includeBytesExpr), RustOperators.includeBytes, Some(typeFullName)))
+  }
+
+  // CfgPredExpr =
+  //  'cfg' '(' CfgPredicate ','? ')'
+  private def visitCfgPredExpr(cfgPredExpr: CfgPredExpr): Ast = {
+    val typeFullName = typeFullNameForExpr(cfgPredExpr)
+    callAst(operatorCallNode(cfgPredExpr, code(cfgPredExpr), RustOperators.cfg, Some(typeFullName)))
   }
 
   // Fn =
