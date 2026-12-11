@@ -13,6 +13,79 @@ import scala.collection.immutable.Seq
 @scala.annotation.nowarn("cat=deprecation")
 class TypeRecoveryPassTests extends PySrc2CpgFixture(withOssDataflow = false) {
 
+  "call following a function definition with a default in the same module" should {
+    val cpg = code("""
+        |def helper():
+        |  return 1
+        |
+        |def target(value=helper()):
+        |  return value
+        |
+        |target()
+        |""".stripMargin)
+
+    "recover the target method full name from the nested function assignment" in {
+      cpg.call.name("target").l match {
+        case List(target) => target.methodFullName shouldBe "Test0.py:<module>.target"
+        case result       => fail(s"Expected single call to target, but got $result")
+      }
+    }
+  }
+
+  "plain decorators with and without defaults" should {
+    val cpg = code("""
+        |def deco(fn):
+        |  return fn
+        |
+        |def default_value():
+        |  return 1
+        |
+        |@deco
+        |def without_defaults():
+        |  pass
+        |
+        |@deco
+        |def with_defaults(value=default_value()):
+        |  return value
+        |""".stripMargin)
+
+    def decoratorCallFor(functionName: String): Call = {
+      cpg.call
+        .name("deco")
+        .filter(_.argument.isMethodRef.exists(_.methodFullName == s"Test0.py:<module>.$functionName"))
+        .l match {
+        case List(call) => call
+        case result     => fail(s"Expected single decorator call for $functionName, but got $result")
+      }
+    }
+
+    "resolve plain decorator calls identically" in {
+      decoratorCallFor("without_defaults").methodFullName shouldBe "Test0.py:<module>.deco"
+      decoratorCallFor("with_defaults").methodFullName shouldBe "Test0.py:<module>.deco"
+    }
+
+    "expose the evaluation-order temporary in the receiver shape without changing receiver types" in {
+      val plainReceiver = decoratorCallFor("without_defaults").receiver.isIdentifier.head
+      plainReceiver.name shouldBe "deco"
+
+      val receiver = decoratorCallFor("with_defaults").receiver.isIdentifier.head
+      receiver.name shouldBe "tmp0"
+      receiver.refsTo.name.l shouldBe List("tmp0")
+      receiver.typeFullName shouldBe plainReceiver.typeFullName
+      receiver.dynamicTypeHintFullName shouldBe plainReceiver.dynamicTypeHintFullName
+    }
+
+    "evaluate the plain decorator before the default" in {
+      inside(cpg.method.fullName("Test0.py:<module>").topLevelExpressions.isBlock.l) { case List(block) =>
+        inside(block.astChildren.l) { case List(decoratorEvaluation, defaultExpression, assignment) =>
+          decoratorEvaluation.code shouldBe "tmp0 = deco"
+          defaultExpression.code shouldBe "default_value()"
+          assignment.code shouldBe "with_defaults = tmp0(def with_defaults(...))"
+        }
+      }
+    }
+  }
+
   "literals declared from built-in types" should {
     lazy val cpg = code("""
         |x = 123
