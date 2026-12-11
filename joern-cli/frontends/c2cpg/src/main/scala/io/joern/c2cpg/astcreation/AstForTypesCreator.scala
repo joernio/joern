@@ -3,6 +3,7 @@ package io.joern.c2cpg.astcreation
 import io.joern.x2cpg.{Ast, Defines as X2CpgDefines}
 import io.joern.x2cpg.datastructures.Stack.*
 import io.joern.x2cpg.datastructures.VariableScopeManager
+import io.joern.x2cpg.frontendspecific.c2cpg.Defines.VirtualBaseTag
 import io.shiftleft.codepropertygraph.generated.nodes.*
 import io.shiftleft.codepropertygraph.generated.{DispatchTypes, EdgeTypes, ModifierTypes, Operators}
 import org.apache.commons.lang3.StringUtils
@@ -510,8 +511,14 @@ trait AstForTypesCreator { this: AstCreator =>
 
     val typeDecl = typeSpecifier match {
       case c: ICPPASTCompositeTypeSpecifier =>
-        val baseClassList = c.getBaseSpecifiers.map(s => registerType(cleanType(s.getNameSpecifier.toString))).toSeq
-        typeDeclNode(c, name, fullName, filename, codeString, inherits = baseClassList, alias = alias)
+        val baseSpecifiers = c.getBaseSpecifiers.toSeq
+        val baseClassList  = baseSpecifiers.map(base => registerType(cleanType(base.getNameSpecifier.toString)))
+        val node = typeDeclNode(c, name, fullName, filename, codeString, inherits = baseClassList, alias = alias)
+        // all paths to a virtual base share one subobject of it ([class.mi]/4), so the linker must tell them apart
+        baseSpecifiers.zip(baseClassList).collect { case (base, baseClass) if base.isVirtual => baseClass }.foreach {
+          baseClass => nodeTags.addOne((node, VirtualBaseTag, baseClass))
+        }
+        node
       case other =>
         typeDeclNode(other, name, fullName, filename, codeString, alias = alias)
     }

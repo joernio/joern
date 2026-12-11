@@ -3,6 +3,7 @@ package io.joern.c2cpg.passes.types
 import io.joern.c2cpg.astcreation.Defines
 import io.joern.c2cpg.parser.FileDefaults
 import io.joern.c2cpg.testfixtures.C2CpgSuite
+import io.joern.x2cpg.frontendspecific.c2cpg.Defines.VirtualBaseTag
 import io.shiftleft.codepropertygraph.generated.ModifierTypes
 import io.shiftleft.semanticcpg.language.*
 import io.shiftleft.semanticcpg.language.types.structure.NamespaceTraversal
@@ -309,6 +310,54 @@ class ClassTypeTests extends C2CpgSuite(FileDefaults.CppExt) {
     "select the static data members" in {
       val cpg = code("struct S { static int shared; int perObject; };")
       cpg.member.isStatic.name.l shouldBe List("shared")
+    }
+  }
+
+  "handling the virtual bases of a C++ class" should {
+    "tag each virtual base, and only those" in {
+      val cpg = code("""
+          |struct Base {};
+          |struct Other {};
+          |struct V : virtual Base {};
+          |struct VP : public virtual Base, Other {};
+          |struct P : Base {};
+          |""".stripMargin)
+      def virtualBases(name: String) =
+        cpg.typeDecl.nameExact(name)._tagViaTaggedByOut.nameExact(VirtualBaseTag).value.l
+      virtualBases("V") shouldBe List("Base")
+      virtualBases("VP") shouldBe List("Base")
+      virtualBases("P") shouldBe empty
+    }
+
+    "share one tag per virtual base among the classes of all files" in {
+      val cpg = code(
+        """
+          |struct Base {};
+          |struct Other {};
+          |struct H : virtual Base, virtual Other {};
+          |""".stripMargin,
+        "base.h"
+      ).moreCode(
+        """
+          |#include "base.h"
+          |struct V : virtual Base {};
+          |""".stripMargin,
+        "a.cpp"
+      ).moreCode(
+        """
+          |#include "base.h"
+          |struct W : virtual Base {};
+          |""".stripMargin,
+        "b.cpp"
+      )
+      cpg.tag.nameExact(VirtualBaseTag).value.l.sorted shouldBe List("Base", "Other")
+      cpg.typeDecl
+        .nameExact("H", "V", "W")
+        ._tagViaTaggedByOut
+        .nameExact(VirtualBaseTag)
+        .value
+        .l
+        .sorted shouldBe List("Base", "Base", "Base", "Other")
     }
   }
 

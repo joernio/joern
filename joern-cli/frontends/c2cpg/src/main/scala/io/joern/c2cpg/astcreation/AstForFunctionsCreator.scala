@@ -15,6 +15,7 @@ import org.eclipse.cdt.internal.core.dom.parser.cpp.*
 import org.eclipse.cdt.internal.core.model.ASTStringUtil
 
 import scala.annotation.tailrec
+import scala.collection.mutable
 import scala.util.Try
 
 trait AstForFunctionsCreator { this: AstCreator =>
@@ -77,6 +78,7 @@ trait AstForFunctionsCreator { this: AstCreator =>
           isExternal = false
         )
         registerMethodDeclaration(fullName, methodInfo)
+        registerOverriddenMethods(fullName, funcDecl.getName)
         Ast()
       case Some(variable: (CVariable | CPPVariable)) =>
         val name       = shortName(funcDecl)
@@ -106,6 +108,7 @@ trait AstForFunctionsCreator { this: AstCreator =>
     val filename                                                  = fileName(funcDef)
     val MethodFullNameInfo(name, fullName, signature, returnType) = methodFullNameInfo(funcDef)
     registerMethodDefinition(fullName)
+    registerOverriddenMethods(fullName, funcDef.getDeclarator.getName)
     val isConstructor                 = bindsToConstructor(funcDef) && fullName.contains(s".$name:")
     val shouldCreateFunctionReference = typeRefIdStack.headOption.isEmpty
     val methodRefNode_                = if (!shouldCreateFunctionReference) { None }
@@ -280,6 +283,93 @@ trait AstForFunctionsCreator { this: AstCreator =>
       case ICPPMember.v_private   => ModifierTypes.PRIVATE
       case ICPPMember.v_protected => ModifierTypes.PROTECTED
       case _                      => ModifierTypes.PUBLIC
+    }
+  }
+
+  /** Records the member functions that CDT finds the member function of the given full name overrides
+    * ([class.virtual]/2), each by the full name of its METHOD, or that CDT cannot find them. CDT matches an override by
+    * name, parameter types and cv-qualifiers, and its return type may differ (a covariant one). It does not compare
+    * ref-qualifiers, so a pair whose ref-qualifiers differ is left out. An override of a member of a class template's
+    * instance overrides the member of the class template, which is the METHOD.
+    *
+    * CDT cannot find them where the binding does not resolve, where a base of the class or of one of its bases does not
+    * resolve or depends on a template parameter, and where the class is a template or is nested in one.
+    */
+  private def registerOverriddenMethods(fullName: String, name: IASTName): Unit = {
+    safeGetBinding(name) match {
+      case Some(_: ICPPConstructor) =>
+      case Some(method: ICPPMethod) =>
+        val overridden =
+          if (overridesFound(method)) {
+            safeCdtCall(ClassTypeHelper.findOverridden(method)).map(_.toList.filter(sameRefQualifier(method, _)))
+          } else { None }
+        val fullNames = overridden.map(_.map(overriddenFullName))
+        fullNames match {
+          case Some(names) if names.forall(_.isDefined) =>
+            accumulator.registerOverriddenMethods(fullName, names.flatten)
+          case _ =>
+            accumulator.registerOverridesUnknown(fullName)
+        }
+      case Some(_: IProblemBinding) if name.isInstanceOf[ICPPASTQualifiedName] =>
+        accumulator.registerOverridesUnknown(fullName)
+      case _ =>
+    }
+  }
+
+  private def overridesFound(method: ICPPMethod): Boolean = {
+    def inTemplate(binding: IBinding): Boolean = binding match {
+      case null                                                            => false
+      case _: (ICPPClassTemplate | ICPPClassTemplatePartialSpecialization) => true
+      case other => inTemplate(safeCdtCall(other.getOwner).orNull)
+    }
+    val visited                                         = mutable.Set.empty[ICPPClassType]
+    def basesResolve(classType: ICPPClassType): Boolean =
+      !visited.add(classType) || safeCdtCall(classType.getBases).exists(_.forall { base =>
+        safeCdtCall(base.getBaseClass) match {
+          case Some(_: (IProblemBinding | ICPPUnknownBinding)) => false
+          case Some(baseClass: ICPPClassType)                  => basesResolve(baseClass)
+          case _                                               => false
+        }
+      })
+    safeCdtCall(method.getClassOwner).exists(owner => !inTemplate(owner) && basesResolve(owner))
+  }
+
+  private def sameRefQualifier(method: ICPPMethod, overridden: ICPPMethod): Boolean = {
+    (safeCdtCall(method.getType), safeCdtCall(overridden.getType)) match {
+      case (Some(methodType), Some(overriddenType)) =>
+        methodType.hasRefQualifier == overriddenType.hasRefQualifier &&
+        methodType.isRValueReference == overriddenType.isRValueReference
+      case _ => false
+    }
+  }
+
+  /** Returns the full name of the METHOD of the given member function: the one its definition, or else its first
+    * declaration, has. For a member of a class template's instance, that is the member of the class template.
+    */
+  private def overriddenFullName(method: ICPPMethod): Option[String] = {
+    @tailrec
+    def declared(binding: IBinding): IBinding = binding match {
+      case specialization: ICPPSpecialization =>
+        safeCdtCall(specialization.getSpecializedBinding) match {
+          case Some(specialized) if specialized != binding => declared(specialized)
+          case _                                           => binding
+        }
+      case other => other
+    }
+    @tailrec
+    def methodLike(node: IASTNode): Option[MethodLike] = node match {
+      case null                                                                                            => None
+      case declarator: IASTFunctionDeclarator if declarator.getParent.isInstanceOf[IASTFunctionDefinition] =>
+        Some(declarator.getParent.asInstanceOf[IASTFunctionDefinition])
+      case declarator: IASTFunctionDeclarator         => Some(declarator)
+      case _: (IASTDeclaration | IASTTranslationUnit) => None
+      case other                                      => methodLike(other.getParent)
+    }
+    declared(method) match {
+      case binding: ICPPInternalBinding =>
+        val names = Option(binding.getDefinition).toList ++ Option(binding.getDeclarations).toList.flatten
+        names.iterator.flatMap(methodLike).nextOption().map(methodFullNameInfo(_).fullName)
+      case _ => None
     }
   }
 

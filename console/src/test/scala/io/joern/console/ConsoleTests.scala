@@ -2,6 +2,7 @@ package io.joern.console
 
 import io.joern.console.testing.*
 import io.joern.x2cpg.X2Cpg.defaultOverlayCreators
+import io.joern.x2cpg.frontendspecific.c2cpg.CPostProcessing
 import io.joern.x2cpg.layers.Base
 import io.joern.x2cpg.layers.CallGraph
 import io.joern.x2cpg.layers.ControlFlow
@@ -75,7 +76,8 @@ class ConsoleTests extends AnyWordSpec with Matchers {
         Base.overlayName,
         ControlFlow.overlayName,
         TypeRelations.overlayName,
-        CallGraph.overlayName
+        CallGraph.overlayName,
+        CPostProcessing.overlayName
       )
       console.project.availableOverlays.toSet shouldBe Set(
         Base.overlayName,
@@ -174,7 +176,8 @@ class ConsoleTests extends AnyWordSpec with Matchers {
         Base.overlayName,
         ControlFlow.overlayName,
         TypeRelations.overlayName,
-        CallGraph.overlayName
+        CallGraph.overlayName,
+        CPostProcessing.overlayName
       )
     }
 
@@ -187,13 +190,15 @@ class ConsoleTests extends AnyWordSpec with Matchers {
         Base.overlayName,
         ControlFlow.overlayName,
         TypeRelations.overlayName,
-        CallGraph.overlayName
+        CallGraph.overlayName,
+        CPostProcessing.overlayName
       )
       console.workspace.project("foo").get.appliedOverlays shouldBe List(
         Base.overlayName,
         ControlFlow.overlayName,
         TypeRelations.overlayName,
-        CallGraph.overlayName
+        CallGraph.overlayName,
+        CPostProcessing.overlayName
       )
     }
 
@@ -246,7 +251,8 @@ class ConsoleTests extends AnyWordSpec with Matchers {
           Base.overlayName,
           ControlFlow.overlayName,
           TypeRelations.overlayName,
-          CallGraph.overlayName
+          CallGraph.overlayName,
+          CPostProcessing.overlayName
         )
       }
     }
@@ -298,7 +304,8 @@ class ConsoleTests extends AnyWordSpec with Matchers {
             Base.overlayName,
             ControlFlow.overlayName,
             TypeRelations.overlayName,
-            CallGraph.overlayName
+            CallGraph.overlayName,
+            CPostProcessing.overlayName
           )
         }
     }
@@ -369,7 +376,8 @@ class ConsoleTests extends AnyWordSpec with Matchers {
         Base.overlayName,
         ControlFlow.overlayName,
         TypeRelations.overlayName,
-        CallGraph.overlayName
+        CallGraph.overlayName,
+        CPostProcessing.overlayName
       )
       val numOverlayFilesBefore = console.project.path.resolve("overlays").toFile.list().length
       numOverlayFilesBefore shouldBe 4
@@ -378,7 +386,8 @@ class ConsoleTests extends AnyWordSpec with Matchers {
         Base.overlayName,
         ControlFlow.overlayName,
         TypeRelations.overlayName,
-        CallGraph.overlayName
+        CallGraph.overlayName,
+        CPostProcessing.overlayName
       )
       console.project.path.resolve("overlays").toFile.list().length shouldBe numOverlayFilesBefore
     }
