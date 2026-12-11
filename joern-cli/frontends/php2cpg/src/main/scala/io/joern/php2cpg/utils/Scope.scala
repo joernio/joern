@@ -184,18 +184,21 @@ class Scope(summary: Map[String, Seq[SymbolSummary]] = Map.empty)
     stack.map(_.scopeNode).collect { case NamespaceScope(ns, _) => ns.name }.reverse
 
   def getEnclosingTypeDeclTypeName: Option[String] =
-    stack.map(_.scopeNode).collectFirst { case TypeScope(td, _) => td }.map(_.name)
+    stack.map(_.scopeNode).collectFirst { case TypeScope(td, _, _) => td }.map(_.name)
 
   def getEnclosingTypeDeclTypeFullName: Option[String] =
-    stack.map(_.scopeNode).collectFirst { case TypeScope(td, _) => td }.map(_.fullName)
+    stack.map(_.scopeNode).collectFirst { case TypeScope(td, _, _) => td }.map(_.fullName)
+
+  def getEnclosingParentClassName: Option[String] =
+    stack.map(_.scopeNode).collectFirst { case TypeScope(_, _, parentClassName) => parentClassName }.flatten
 
   def getEnclosingTypeDecl: Option[NewTypeDecl] =
-    stack.map(_.scopeNode).collectFirst { case TypeScope(td, _) => td }
+    stack.map(_.scopeNode).collectFirst { case TypeScope(td, _, _) => td }
 
   def getEnclosingParentInfo: Option[(String, String)] =
     stack.map(_.scopeNode).collectFirst {
       case MethodScope(mn, _, _, _, _, _, _) => (NodeTypes.METHOD, mn.fullName)
-      case TypeScope(td, _)                  => (NodeTypes.TYPE_DECL, td.fullName)
+      case TypeScope(td, _, _)               => (NodeTypes.TYPE_DECL, td.fullName)
       case NamespaceScope(ns, _)             => (NodeTypes.NAMESPACE_BLOCK, ns.fullName)
     }
 
@@ -207,7 +210,7 @@ class Scope(summary: Map[String, Seq[SymbolSummary]] = Map.empty)
       .map(_.scopeNode)
       .collectFirst {
         case NamespaceScope(nm, _) if nm.name != NamespaceTraversal.globalNamespaceName => s"${nm.name}\\$methodName"
-        case TypeScope(td, _) if td.name != NamespaceTraversal.globalNamespaceName      => s"${td.fullName}.$methodName"
+        case TypeScope(td, _, _) if td.name != NamespaceTraversal.globalNamespaceName   => s"${td.fullName}.$methodName"
         case MethodScope(nm, _, _, _, _, _, _) if nm.name != NamespaceTraversal.globalNamespaceName =>
           if (namespaces.isEmpty) {
             s"${nm.fullName}.$methodName"

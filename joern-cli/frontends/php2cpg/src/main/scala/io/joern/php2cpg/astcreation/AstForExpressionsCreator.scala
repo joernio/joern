@@ -138,11 +138,8 @@ trait AstForExpressionsCreator(implicit withSchemaValidation: ValidationMode) { 
       case _                                             => getMfn(call, name)
     }
 
-    val staticReceiver = call.target.collect {
-      case nameExpr: PhpNameExpr if nameExpr.name == NameConstants.Self =>
-        getTypeDeclPrefix
-      case nameExpr: PhpNameExpr =>
-        Option(s"${nameExpr.name}")
+    val staticReceiver = call.target.collect { case nameExpr: PhpNameExpr =>
+      resolveStaticReceiver(nameExpr.name)
     }.flatten
 
     val callRoot = callNode(call, code, name, fullName, dispatchType, None, Some(Defines.Any), staticReceiver)
