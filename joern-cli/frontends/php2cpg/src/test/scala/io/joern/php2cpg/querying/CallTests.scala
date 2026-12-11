@@ -177,6 +177,75 @@ class CallTests extends PhpCode2CpgFixture {
       call.methodFullName shouldBe "BaseClass.foo"
       call.staticReceiver shouldBe Some("BaseClass")
     }
+
+    // `parent::foo()` is currently lowered as a static call on `BaseClass`, which is not accurate: it is an instance
+    // call that is dispatched statically to the parent class, so its receiver should be `$this`.
+    "have `$this` as receiver" in {
+      val List(call) = cpg.call.codeExact("parent::foo()").l
+      pendingUntilFixed {
+        call.receiver.code.l shouldBe List("$this")
+      }
+    }
+  }
+
+  "static method calls that refer to parent with the classes in separate files" should {
+    val cpg = code(
+      """<?php
+        |class BaseClass {
+        |  function foo() {}
+        |}
+        |""".stripMargin,
+      fileName = "BaseClass.php"
+    ).moreCode(
+      """<?php
+        |class SubClass extends BaseClass {
+        |  function bar() {
+        |    parent::foo();
+        |  }
+        |}
+        |""".stripMargin,
+      fileName = "SubClass.php"
+    )
+
+    "resolve to the method of the parent class in the other file" in {
+      val List(call) = cpg.call.codeExact("parent::foo()").l
+      call.methodFullName shouldBe "BaseClass.foo"
+      call.staticReceiver shouldBe Some("BaseClass")
+      call.callee.fullName.l shouldBe List("BaseClass.foo")
+      call.callee.file.name.l shouldBe List("BaseClass.php")
+      cpg.typeDecl.name("SubClass").inheritsFromTypeFullName.l shouldBe List("BaseClass")
+    }
+  }
+
+  "static method calls that refer to parent with an imported parent class in a separate file" should {
+    val cpg = code(
+      """<?php
+        |namespace Lib;
+        |class BaseClass {
+        |  function foo() {}
+        |}
+        |""".stripMargin,
+      fileName = "BaseClass.php"
+    ).moreCode(
+      """<?php
+        |namespace App;
+        |use Lib\BaseClass;
+        |class SubClass extends BaseClass {
+        |  function bar() {
+        |    parent::foo();
+        |  }
+        |}
+        |""".stripMargin,
+      fileName = "SubClass.php"
+    )
+
+    "resolve to the namespaced method of the parent class in the other file" in {
+      val List(call) = cpg.call.codeExact("parent::foo()").l
+      call.methodFullName shouldBe "Lib\\BaseClass.foo"
+      call.staticReceiver shouldBe Some("Lib\\BaseClass")
+      call.callee.fullName.l shouldBe List("Lib\\BaseClass.foo")
+      call.callee.file.name.l shouldBe List("BaseClass.php")
+    }
   }
 
   "static method calls that refer to parent in a namespace" should {

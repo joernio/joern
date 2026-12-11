@@ -89,11 +89,19 @@ trait AstCreatorHelper(disableFileContent: Boolean)(implicit withSchemaValidatio
       .getOrElse(getAstParentInfo)
   }
 
-  /** Replaces the `parent` keyword by the name of the class the enclosing class extends. Any other name, and `parent`
-    * outside of a class with a parent, is returned unchanged.
+  /** Resolves the class a static call is made on. The keywords `self` and `parent` are replaced by the enclosing class
+    * and by the class it extends, both by their full names. Any other name is returned as is, and so is `parent`
+    * outside of a class with a parent. Only `self` outside of a class is not resolved.
+    *
+    * Note that `parent::foo()` is lowered as a static call on the parent class. This is not accurate: it is an instance
+    * call on `$this` that is dispatched statically to the parent class.
     */
-  protected def resolveParentKeyword(name: String): String =
-    if (name == NameConstants.Parent) scope.getEnclosingParentClassName.getOrElse(name) else name
+  protected def resolveStaticReceiver(name: String): Option[String] = name match {
+    case NameConstants.Self =>
+      scope.getEnclosingTypeDecl.filterNot(_.name == NamespaceTraversal.globalNamespaceName).map(_.fullName)
+    case NameConstants.Parent => scope.getEnclosingParentClassName.orElse(Option(name))
+    case _                    => Option(name)
+  }
 
   protected def getTypeDeclPrefix: Option[String] =
     scope.getEnclosingTypeDeclTypeName.filterNot(_ == NamespaceTraversal.globalNamespaceName)
@@ -293,9 +301,10 @@ trait AstCreatorHelper(disableFileContent: Boolean)(implicit withSchemaValidatio
     call.target match {
       case Some(nameExpr: PhpNameExpr) if call.isStatic =>
         // Static method call with a simple receiver
-        if (nameExpr.name == NameConstants.Self)
-          composeMethodFullNameForCall(name)
-        else s"${resolveParentKeyword(nameExpr.name)}$MethodDelimiter$name"
+        resolveStaticReceiver(nameExpr.name) match {
+          case Some(className) => s"$className$MethodDelimiter$name"
+          case None            => composeMethodFullNameForCall(name)
+        }
       case Some(_) =>
         // As soon as we have a dynamic component to the call, we can't truly define a method full name
         default
