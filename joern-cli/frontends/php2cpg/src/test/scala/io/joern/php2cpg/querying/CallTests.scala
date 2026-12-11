@@ -147,6 +147,58 @@ class CallTests extends PhpCode2CpgFixture {
     }
   }
 
+  "static method calls that refer to parent" should {
+    val cpg = code("""<?php
+        |class BaseClass {
+        |  function __construct() {}
+        |  function foo() {}
+        |}
+        |class SubClass extends BaseClass {
+        |  function __construct() {
+        |    parent::__construct();
+        |  }
+        |  function bar() {
+        |    parent::foo();
+        |  }
+        |}
+        |""".stripMargin)
+
+    "resolve the constructor call to the parent class" in {
+      val List(call) = cpg.call.codeExact("parent::__construct()").l
+      call.name shouldBe "__construct"
+      call.methodFullName shouldBe "BaseClass.__construct"
+      call.dispatchType shouldBe DispatchTypes.STATIC_DISPATCH
+      call.staticReceiver shouldBe Some("BaseClass")
+      call.callee.fullName.l shouldBe List("BaseClass.__construct")
+    }
+
+    "resolve a regular method call to the parent class" in {
+      val List(call) = cpg.call.codeExact("parent::foo()").l
+      call.methodFullName shouldBe "BaseClass.foo"
+      call.staticReceiver shouldBe Some("BaseClass")
+    }
+  }
+
+  "static method calls that refer to parent in a namespace" should {
+    val cpg = code("""<?php
+        |namespace Lib;
+        |class BaseClass {
+        |  function foo() {}
+        |}
+        |class SubClass extends BaseClass {
+        |  function bar() {
+        |    parent::foo();
+        |  }
+        |}
+        |""".stripMargin)
+
+    "resolve to the namespaced parent class" in {
+      val List(call) = cpg.call.codeExact("parent::foo()").l
+      call.methodFullName shouldBe "Lib\\BaseClass.foo"
+      call.staticReceiver shouldBe Some("Lib\\BaseClass")
+    }
+  }
+
   "method calls with simple names should be correct" in {
     val cpg = code("""<?php
         |$f->foo($x);

@@ -294,6 +294,7 @@ object AstCreator {
     val HaltCompiler: String = "__halt_compiler"
     val This: String         = "this"
     val Self: String         = "self"
+    val Parent: String       = "parent"
     val Unknown: String      = "UNKNOWN"
     val Closure: String      = "__closure"
     val Class: String        = "class"

@@ -101,8 +101,11 @@ trait TypeLikeScope
   *
   * @param fullName
   *   the type full name.
+  * @param parentClassName
+  *   the name of the class this type extends, which is what the `parent` keyword refers to.
   */
-case class TypeScope(typeDecl: NewTypeDecl, fullName: String) extends TypeLikeScope
+case class TypeScope(typeDecl: NewTypeDecl, fullName: String, parentClassName: Option[String] = None)
+    extends TypeLikeScope
 
 /** Represents scope objects that map to a method node.
   */

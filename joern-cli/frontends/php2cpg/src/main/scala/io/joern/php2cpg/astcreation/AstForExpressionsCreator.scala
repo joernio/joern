@@ -142,7 +142,7 @@ trait AstForExpressionsCreator(implicit withSchemaValidation: ValidationMode) { 
       case nameExpr: PhpNameExpr if nameExpr.name == NameConstants.Self =>
         getTypeDeclPrefix
       case nameExpr: PhpNameExpr =>
-        Option(s"${nameExpr.name}")
+        Option(resolveParentKeyword(nameExpr.name))
     }.flatten
 
     val callRoot = callNode(call, code, name, fullName, dispatchType, None, Some(Defines.Any), staticReceiver)

@@ -89,6 +89,12 @@ trait AstCreatorHelper(disableFileContent: Boolean)(implicit withSchemaValidatio
       .getOrElse(getAstParentInfo)
   }
 
+  /** Replaces the `parent` keyword by the name of the class the enclosing class extends. Any other name, and `parent`
+    * outside of a class with a parent, is returned unchanged.
+    */
+  protected def resolveParentKeyword(name: String): String =
+    if (name == NameConstants.Parent) scope.getEnclosingParentClassName.getOrElse(name) else name
+
   protected def getTypeDeclPrefix: Option[String] =
     scope.getEnclosingTypeDeclTypeName.filterNot(_ == NamespaceTraversal.globalNamespaceName)
 
@@ -289,7 +295,7 @@ trait AstCreatorHelper(disableFileContent: Boolean)(implicit withSchemaValidatio
         // Static method call with a simple receiver
         if (nameExpr.name == NameConstants.Self)
           composeMethodFullNameForCall(name)
-        else s"${nameExpr.name}$MethodDelimiter$name"
+        else s"${resolveParentKeyword(nameExpr.name)}$MethodDelimiter$name"
       case Some(_) =>
         // As soon as we have a dynamic component to the call, we can't truly define a method full name
         default
