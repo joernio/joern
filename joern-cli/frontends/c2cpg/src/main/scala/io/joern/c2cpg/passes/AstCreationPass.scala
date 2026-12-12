@@ -22,6 +22,7 @@ import org.slf4j.{Logger, LoggerFactory}
 import java.nio.file.{Path, Paths}
 import scala.collection.immutable.ListMap
 import scala.collection.mutable
+import scala.util.Try
 
 object AstCreationPass {
 
@@ -118,15 +119,53 @@ class AstCreationPass(
   }
 
   override def generateParts(): Array[(Path, ILanguage)] = {
-    val sourceFiles = if (config.compilationDatabaseFilename.isEmpty) {
+    val headerLanguages = includedHeaderLanguages()
+    val sourceFiles     = if (config.compilationDatabaseFilename.isEmpty) {
       sourceFilesFromDirectory()
+    } else if (previousAccumulator.nonEmpty) {
+      val configuredHeaders = sourceFilesFromCompilationDatabase(config.compilationDatabaseFilename.get)
+      sourceFilesFromHeaders(headerLanguages.keys ++ configuredHeaders)
     } else {
       sourceFilesFromCompilationDatabase(config.compilationDatabaseFilename.get)
     }
     sourceFiles.flatMap { file =>
       val path = Paths.get(file).toAbsolutePath
-      CdtParser.languageMappingForSourceFile(path, previousAccumulator.fold(Map.empty)(_.headerIncludes.toMap), config)
+      CdtParser.languageMappingForSourceFile(path, headerLanguages, config)
     }
+  }
+
+  private def includedHeaderLanguages(): Map[String, HeaderFileParserLanguage] = {
+    val headers = previousAccumulator.fold(Map.empty[String, HeaderFileParserLanguage])(_.headerIncludes.toMap)
+    if (config.compilationDatabaseFilename.isEmpty) headers
+    else {
+      headers.toVector
+        .flatMap { (file, language) => Try(Paths.get(file).toRealPath()).toOption.map(_.toString -> language) }
+        .groupMap(_._1)(_._2)
+        .map { (file, languages) =>
+          val distinct = languages.distinct
+          file -> (if (distinct.size == 1) distinct.head else HeaderFileParserLanguage.Both)
+        }
+    }
+  }
+
+  private def sourceFilesFromHeaders(headers: Iterable[String]): Array[String] = {
+    val root  = Paths.get(config.inputPath).toRealPath()
+    val files = headers.iterator
+      .flatMap(file => Try(Paths.get(file).toRealPath()).toOption)
+      .filter(path => path.startsWith(root) && fileExtensions.exists(StringUtils.endsWithIgnoreCase(path.toString, _)))
+      .map(_.toString)
+      .toSet
+      .toList
+      .sorted
+    SourceFiles
+      .filterFiles(
+        files,
+        root.toString,
+        ignoredDefaultRegex = Option(C2Cpg.DefaultIgnoredFolders),
+        ignoredFilesRegex = Option(config.ignoredFilesRegex),
+        ignoredFilesPath = Option(config.ignoredFiles)
+      )
+      .toArray
   }
 
   private def sourceFilesFromDirectory(): Array[String] = {
