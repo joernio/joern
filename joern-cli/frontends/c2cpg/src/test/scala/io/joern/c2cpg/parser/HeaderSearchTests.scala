@@ -108,6 +108,90 @@ class HeaderSearchTests extends AnyWordSpec with Matchers {
     }
   }
 
+  "Basename include fallback" should {
+    "resolve a missing virtual include only when enabled" in {
+      FileUtil.usingTemporaryDirectory("headerSearch") { dir =>
+        Seq("src", "arch/mock/include").foreach(sub => Files.createDirectories(dir.resolve(sub)))
+        val source = dir / "src" / "a.c"
+        val header = dir / "arch" / "mock" / "include" / "bus.h"
+        val code   = "#include <machine/bus.h>\nint flags = BUS_DMA_WAITOK;\n"
+        Files.writeString(source, code)
+        Files.writeString(header, "#define BUS_DMA_WAITOK 0\n")
+
+        val strictConfig = Config().withInputPath(dir.toString)
+        val strictParser = new CdtParser(strictConfig, new HeaderFileFinder(strictConfig), None)
+        val List(strict) = strictParser.parse(code, source, AstCreationPass.Accumulator()).toList
+        strict.getIncludeDirectives.toList.map(_.isResolved) shouldBe List(false)
+
+        val args   = Array(dir.toString, "--with-include-basename-fallback")
+        val config = X2Cpg.parseCommandLine(args, Main.cmdLineParser, Main.frontend.defaultConfig) match {
+          case Some(parsed: Config) => parsed
+          case _                    => fail("arguments not parsed")
+        }
+        val parser     = new CdtParser(config, new HeaderFileFinder(config), None)
+        val List(unit) = parser.parse(code, source, AstCreationPass.Accumulator()).toList
+        unit.getIncludeDirectives.toList.map(_.getPath) shouldBe List(header.toString)
+        unit.getMacroDefinitions.toList.map(_.getName.toString) shouldBe List("BUS_DMA_WAITOK")
+      }
+    }
+
+    "prefer a complete include suffix over a nearby basename" in {
+      FileUtil.usingTemporaryDirectory("headerSearch") { dir =>
+        Seq("src", "compat/machine").foreach(sub => Files.createDirectories(dir.resolve(sub)))
+        val source = dir / "src" / "a.c"
+        val header = dir / "compat" / "machine" / "bus.h"
+        val code   = "#include <machine/bus.h>\n"
+        Files.writeString(source, code)
+        Files.writeString(dir / "src" / "bus.h", "#define NEARBY_HEADER 1\n")
+        Files.writeString(header, "#define EXACT_HEADER 1\n")
+
+        val config     = Config().withInputPath(dir.toString).withIncludeBasenameFallback(true)
+        val parser     = new CdtParser(config, new HeaderFileFinder(config), None)
+        val List(unit) = parser.parse(code, source, AstCreationPass.Accumulator()).toList
+        unit.getIncludeDirectives.toList.map(_.getPath) shouldBe List(header.toString)
+        unit.getMacroDefinitions.toList.map(_.getName.toString) shouldBe List("EXACT_HEADER")
+      }
+    }
+
+    "rank basename candidates by edit distance to the attempted include path" in {
+      FileUtil.usingTemporaryDirectory("headerSearch") { dir =>
+        Seq("dev/pci/drm/include/linux/device", "arch/mock/include")
+          .foreach(sub => Files.createDirectories(dir.resolve(sub)))
+        val source = dir / "dev" / "pci" / "driver.c"
+        val header = dir / "arch" / "mock" / "include" / "bus.h"
+        val code   = "#include <dev/pci/pcivar.h>\n"
+        Files.writeString(source, code)
+        Files.writeString(dir / "dev" / "pci" / "pcivar.h", "#include <machine/bus.h>\n")
+        Files.writeString(
+          dir / "dev" / "pci" / "drm" / "include" / "linux" / "device" / "bus.h",
+          "#define UNRELATED_HEADER 1\n"
+        )
+        Files.writeString(header, "#define DMA_FLAGS 1\n")
+
+        val config = Config()
+          .withInputPath(dir.toString)
+          .withIncludePaths(Seq(dir.toString))
+          .withIncludeBasenameFallback(true)
+        val parser     = new CdtParser(config, new HeaderFileFinder(config), None)
+        val List(unit) = parser.parse(code, source, AstCreationPass.Accumulator()).toList
+        unit.getIncludeDirectives.toList.filter(_.getName.toString == "machine/bus.h").map(_.getPath) shouldBe List(
+          header.toString
+        )
+        unit.getMacroDefinitions.toList.map(_.getName.toString) shouldBe List("DMA_FLAGS")
+      }
+    }
+
+    "leave missing absolute includes unresolved" in {
+      FileUtil.usingTemporaryDirectory("headerSearch") { dir =>
+        Files.writeString(dir / "bus.h", "#define OTHER_HEADER 1\n")
+        val config = Config().withInputPath(dir.toString).withIncludeBasenameFallback(true)
+        val finder = new HeaderFileFinder(config)
+
+        finder.find((dir / "missing" / "bus.h").toString, Some((dir / "a.c").toString)) shouldBe None
+      }
+    }
+  }
+
   "An include written with a backslash" should {
     "be read from the header whose path ends with it, on every host" in {
       FileUtil.usingTemporaryDirectory("headerSearch") { dir =>

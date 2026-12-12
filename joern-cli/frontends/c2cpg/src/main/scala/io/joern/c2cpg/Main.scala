@@ -12,6 +12,7 @@ final case class Config(
   logPreprocessor: Boolean = false,
   printIfDefsOnly: Boolean = false,
   includePathsAutoDiscovery: Boolean = false,
+  includeBasenameFallback: Boolean = false,
   skipFunctionBodies: Boolean = false,
   withPreprocessedFiles: Boolean = false,
   compilationDatabaseFilename: Option[String] = None,
@@ -47,6 +48,10 @@ final case class Config(
 
   def withIncludePathsAutoDiscovery(value: Boolean): Config = {
     this.copy(includePathsAutoDiscovery = value)
+  }
+
+  def withIncludeBasenameFallback(value: Boolean): Config = {
+    this.copy(includeBasenameFallback = value)
   }
 
   def withSkipFunctionBodies(value: Boolean): Config = {
@@ -92,6 +97,9 @@ object Frontend {
       opt[Unit]("with-include-auto-discovery")
         .text("enables auto discovery of system header include paths")
         .action((_, c) => c.withIncludePathsAutoDiscovery(true)),
+      opt[Unit]("with-include-basename-fallback")
+        .text("resolves missing includes by file name when no source-tree header matches the full include path")
+        .action((_, c) => c.withIncludeBasenameFallback(true)),
       opt[Unit]("skip-function-bodies")
         .text("instructs the parser to skip function and method bodies.")
         .action((_, c) => c.withSkipFunctionBodies(true)),
