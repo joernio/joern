@@ -80,6 +80,7 @@ Further reading
 
 - [Joern documentation](https://docs.joern.io)
 - [CPG specification](https://cpg.joern.io)
-- [changelog/](../changelog) for the major architectural migrations (Scala 3, flatgraph).
+- [changelog/](../changelog) for the major architectural migrations (Scala 3, flatgraph) and other breaking changes
+  (e.g. authentication in server mode).
 - Frontend-specific notes: `joern-cli/frontends/*/README.md`, for example
   [c2cpg](../joern-cli/frontends/c2cpg/README.md).
