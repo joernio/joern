@@ -102,6 +102,7 @@ trait AstForTypesCreator { this: AstCreator =>
         val tpe  = typeForIASTDeclarator(declaration, declarator, index)
         val code = codeForDeclarator(declaration, declarator)
         val node = localNode(declarator, name, code, tpe)
+        safeGetBinding(declarator.getName).foreach(addCLinkageTag(node, _))
         scope.addVariable(name, node, tpe, VariableScopeManager.ScopeType.BlockScope)
         storageClassOfLocal(declaration).foreach { storageClass =>
           val tag = NewTag().name(X2CpgDefines.StorageClassTag).value(storageClass)

@@ -87,6 +87,12 @@ trait AstForPrimitivesCreator { this: AstCreator =>
                 val tpe       = registerType(identifierTypeName)
                 val globalTag = globalTagFromDefinition(ident)
                 val node      = identifierNode(ident, identifierName, s"$globalTag${code(ident)}", tpe)
+                val binding = ident match {
+                  case id: IASTIdExpression => safeGetBinding(id)
+                  case id: IASTName         => safeGetBinding(id)
+                  case _                    => None
+                }
+                binding.foreach(addCLinkageTag(node, _))
                 scope.addVariableReference(identifierName, node, tpe, EvaluationStrategies.BY_REFERENCE)
                 Ast(node)
               case ast: Ast => ast
