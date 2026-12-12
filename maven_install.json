@@ -16,7 +16,7 @@
     "com.lihaoyi:requests_3": -1275628490,
     "com.lihaoyi:ujson_3": 1182647324,
     "com.lihaoyi:upickle_3": -1872367730,
-    "com.michaelpollmeier:scala-repl-pp_3.9.0": -359746141,
+    "com.michaelpollmeier:scala-repl-pp_3.9.0": 2127766692,
     "com.michaelpollmeier:versionsort": 605653562,
     "com.squareup.tools.build:maven-archeologist": 943047605,
     "com.typesafe:config": 324143406,
@@ -103,10 +103,10 @@
     "com.lihaoyi:upickle-implicits_3:jar:sources": -1321765235,
     "com.lihaoyi:upickle_3": 1093385801,
     "com.lihaoyi:upickle_3:jar:sources": -687406193,
-    "com.michaelpollmeier:scala-repl-pp-shaded-libs_3": -2111911728,
-    "com.michaelpollmeier:scala-repl-pp-shaded-libs_3:jar:sources": 1749069882,
-    "com.michaelpollmeier:scala-repl-pp_3.9.0": -1722782427,
-    "com.michaelpollmeier:scala-repl-pp_3.9.0:jar:sources": 826437,
+    "com.michaelpollmeier:scala-repl-pp-shaded-libs_3": -943807197,
+    "com.michaelpollmeier:scala-repl-pp-shaded-libs_3:jar:sources": 707905276,
+    "com.michaelpollmeier:scala-repl-pp_3.9.0": -294560731,
+    "com.michaelpollmeier:scala-repl-pp_3.9.0:jar:sources": 978703378,
     "com.michaelpollmeier:versionsort": -622706408,
     "com.michaelpollmeier:versionsort:jar:sources": 1574286880,
     "com.squareup.moshi:moshi": 814263932,
@@ -496,17 +496,17 @@
     },
     "com.michaelpollmeier:scala-repl-pp-shaded-libs_3": {
       "shasums": {
-        "jar": "52c31294f67fa66eda9ab99f340d439a1c2eb81bed341807fbabc0a6abb2ffec",
-        "sources": "27289c390a9425b80090e227b3622ce4666c405ea53deae9bdd495860a648a83"
+        "jar": "ef259ecdf8a36a4ef51a38cc7d3513fa2d0fb3e408d4c39efd97fde6d3e5c50b",
+        "sources": "45a0254510406cddbaa4f22205752da494c3401064a4b1ffdc9d367c2d1595b3"
       },
-      "version": "0.6.6"
+      "version": "0.6.7"
     },
     "com.michaelpollmeier:scala-repl-pp_3.9.0": {
       "shasums": {
-        "jar": "b3acb0822592d869f3c9bdf28ee9ae43809d539a75f219b952d6270c55225e93",
-        "sources": "0176700abd02d303cf3f2af558f131bfb953ce84cc742e8ab694ab76cc2d8742"
+        "jar": "522c61cd0f28ce6f0149a5870ac9c30a8b26b35061e58572c7d44f02f2e2e18c",
+        "sources": "caea46f3c76a69cd696c0dd9892d2813c3e14239d8542c498a159d16be0f6441"
       },
-      "version": "0.6.6"
+      "version": "0.6.7"
     },
     "com.michaelpollmeier:versionsort": {
       "shasums": {
