@@ -1,8 +1,8 @@
 package io.joern.c2cpg.passes
 
 import io.joern.c2cpg.astcreation.Defines
-import io.shiftleft.codepropertygraph.generated.nodes.{Method, NamespaceBlock, TypeDecl}
-import io.shiftleft.codepropertygraph.generated.{Cpg, PropertyNames}
+import io.shiftleft.codepropertygraph.generated.nodes.{Method, NamespaceBlock, NewTag, TypeDecl}
+import io.shiftleft.codepropertygraph.generated.{Cpg, EdgeTypes, PropertyNames}
 import io.shiftleft.passes.CpgPass
 import io.shiftleft.semanticcpg.language.*
 import io.shiftleft.semanticcpg.language.types.structure.NamespaceTraversal
@@ -135,6 +135,13 @@ class FullNameUniquenessPass(cpg: Cpg) extends CpgPass(cpg) {
       sortedNodes.tail.zipWithIndex.foreach { case (node, index) =>
         val suffix      = s"${Defines.DuplicateSuffix}$index"
         val newFullName = s"${node.fullName}$suffix"
+        node match {
+          case typeDecl: TypeDecl =>
+            val tag = NewTag().name("ORIGINAL_FULL_NAME").value(fullName)
+            dstGraph.addNode(tag)
+            dstGraph.addEdge(typeDecl, tag, EdgeTypes.TAGGED_BY)
+          case _ =>
+        }
         dstGraph.setNodeProperty(node, fullNameProperty, newFullName)
       }
     }
