@@ -471,11 +471,9 @@ trait AstForExpressionsCreator { this: AstCreator =>
     if (unary.getOperator == IASTUnaryExpression.op_bracketedPrimary) {
       nullSafeAst(unary.getOperand)
     } else {
-      // the noexcept operator is a prvalue of type bool ([expr.unary.noexcept]);
-      // every other unary operator keeps the type it had before
       val tpe = unary.getOperator match {
         case IASTUnaryExpression.op_noexcept => registerType("bool")
-        case _                               => Defines.Any
+        case _                               => registerType(safeGetExpressionType(unary))
       }
       val cpgUnary =
         callNode(unary, code(unary), operatorMethod, operatorMethod, DispatchTypes.STATIC_DISPATCH, None, Some(tpe))

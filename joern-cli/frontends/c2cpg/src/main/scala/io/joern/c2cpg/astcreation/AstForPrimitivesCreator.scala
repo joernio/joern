@@ -252,10 +252,18 @@ trait AstForPrimitivesCreator { this: AstCreator =>
     val dispatchType = DispatchTypes.STATIC_DISPATCH
     val isDeref      = fieldRef.isPointerDereference && !isInConstructor
     val op           = if (isDeref) Operators.indirectFieldAccess else Operators.fieldAccess
-    val ma           = callNode(fieldRef, code(fieldRef), op, op, dispatchType, None, Some(Defines.Any))
-    val owner        = astForExpression(fieldRef.getFieldOwner)
-    val memberName   = fieldRef.getFieldName.toString
-    val member       = fieldIdentifierNode(fieldRef, memberName, memberName)
+    val ma           = callNode(
+      fieldRef,
+      code(fieldRef),
+      op,
+      op,
+      dispatchType,
+      None,
+      Some(registerType(safeGetExpressionType(fieldRef)))
+    )
+    val owner      = astForExpression(fieldRef.getFieldOwner)
+    val memberName = fieldRef.getFieldName.toString
+    val member     = fieldIdentifierNode(fieldRef, memberName, memberName)
     callAst(ma, List(owner, Ast(member)))
   }
 
