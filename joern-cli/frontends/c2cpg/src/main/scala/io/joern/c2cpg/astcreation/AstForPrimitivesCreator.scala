@@ -2,7 +2,7 @@ package io.joern.c2cpg.astcreation
 
 import io.joern.x2cpg.Ast
 import io.shiftleft.codepropertygraph.generated.nodes.{NewMethod, NewMethodRef, NewTypeDecl}
-import io.shiftleft.codepropertygraph.generated.{DispatchTypes, EvaluationStrategies, Operators}
+import io.shiftleft.codepropertygraph.generated.{DispatchTypes, EdgeTypes, EvaluationStrategies, Operators}
 import org.apache.commons.lang3.StringUtils
 import org.eclipse.cdt.core.dom.ast.*
 import org.eclipse.cdt.core.dom.ast.cpp.{
@@ -87,7 +87,7 @@ trait AstForPrimitivesCreator { this: AstCreator =>
                 val tpe       = registerType(identifierTypeName)
                 val globalTag = globalTagFromDefinition(ident)
                 val node      = identifierNode(ident, identifierName, s"$globalTag${code(ident)}", tpe)
-                val binding = ident match {
+                val binding   = ident match {
                   case id: IASTIdExpression => safeGetBinding(id)
                   case id: IASTName         => safeGetBinding(id)
                   case _                    => None
@@ -102,7 +102,7 @@ trait AstForPrimitivesCreator { this: AstCreator =>
   }
 
   /** Enum constant references are lowered as field accesses on the enclosing enum type, mirroring how qualified
-    * accesses (`X::a`) are represented. The post-frontend `FieldAccessLinkerPass` links the access to the member.
+    * accesses (`X::a`) are represented.
     */
   private def maybeAstForEnumMemberAccess(ident: IASTNode, identifierName: String): Option[Ast] = {
     val binding = ident match {
@@ -116,6 +116,7 @@ trait AstForPrimitivesCreator { this: AstCreator =>
       val field  = fieldIdentifierNode(ident, identifierName, identifierName)
       val access =
         callNode(ident, code(ident), op, op, DispatchTypes.STATIC_DISPATCH, None, Some(enumMember.member.typeFullName))
+      diffGraph.addEdge(access, enumMember.member, EdgeTypes.REF)
       callAst(access, List(Ast(base), Ast(field)))
     }
   }
