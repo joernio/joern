@@ -413,6 +413,7 @@ trait TypeNameProvider { this: AstCreator =>
       .map {
         case r: ICPPASTReferenceOperator if r.isRValueReference => "&&"
         case _: ICPPASTReferenceOperator                        => "&"
+        case pointer: IASTPointer if pointer.isVolatile         => "* volatile "
         case _: IASTPointer                                     => "*"
       }
       .mkString("")

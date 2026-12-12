@@ -129,8 +129,9 @@ object BasicTypeNames {
   def renderBasic(tpe: IType): Option[String] = tpe match {
     case basic: ICPPBasicType if basic.getQualifierBits != 0 => None
     case basic: IBasicType                                   => forBasicType(basic)
-    case ptr: IPointerType                                   => renderBasic(ptr.getType).map(_ + "*")
-    case qual: IQualifierType                                =>
+    case ptr: IPointerType                                   =>
+      renderBasic(ptr.getType).map(inner => if (ptr.isVolatile) s"$inner* volatile " else s"$inner*")
+    case qual: IQualifierType =>
       renderBasic(qual.getType).map(inner => if (qual.isVolatile) s"volatile $inner" else inner)
     case _: ITypedef => None
     case _           => None
