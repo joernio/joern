@@ -45,6 +45,8 @@ class FullNameUniquenessPass(cpg: Cpg) extends CpgPass(cpg) {
       val sortedMethods      = sortMethodsPreferringDefinitions(methods)
       lazy val callsAffected =
         cpg.call.methodFullNameExact(fullName).filterNot(_.file.exists(_.name == sortedMethods.head.filename)).l
+      lazy val methodRefsAffected =
+        cpg.methodRef.methodFullNameExact(fullName).filterNot(_.file.exists(_.name == sortedMethods.head.filename)).l
       lazy val bindingsAffected = cpg.binding.methodFullNameExact(fullName).l
       sortedMethods.tail.zipWithIndex.foreach { case (method, index) =>
         val suffix      = s"${Defines.DuplicateSuffix}$index"
@@ -68,6 +70,9 @@ class FullNameUniquenessPass(cpg: Cpg) extends CpgPass(cpg) {
           callCandidates.foreach { call =>
             dstGraph.setNodeProperty(call, PropertyNames.Name, s"${call.name}$suffix")
             dstGraph.setNodeProperty(call, PropertyNames.MethodFullName, newFullName)
+          }
+          methodRefsAffected.filter(_.file.exists(_.name == method.filename)).foreach { methodRef =>
+            dstGraph.setNodeProperty(methodRef, PropertyNames.MethodFullName, newFullName)
           }
         }
       }
