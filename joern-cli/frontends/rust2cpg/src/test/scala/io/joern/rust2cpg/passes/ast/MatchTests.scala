@@ -226,6 +226,79 @@ class MatchTests extends Rust2CpgSuite(noSysRoot = true) {
     }
   }
 
+  "match returning fn" should {
+    val cpg = code("""
+        |fn foo() {}
+        |fn bar() {}
+        |fn main(n: i32) {
+        | let f = match n { 0 => foo, _ => { bar } };
+        |}
+        |""".stripMargin)
+
+    "have correct match wrapped in a block" in {
+      inside(cpg.assignment.where(_.target.isIdentifier.nameExact("f")).source.l) { case (block: Block) :: Nil =>
+        inside(block.astChildren.l) { case (tmpLocal: Local) :: (matchBlock: Block) :: (tmpIdent: Identifier) :: Nil =>
+          tmpLocal.name shouldBe "<tmp>0"
+          tmpLocal.typeFullName shouldBe "fn() -> ()"
+          matchBlock.astChildren.isControlStructure.controlStructureType.l shouldBe List(ControlStructureTypes.MATCH)
+          tmpIdent.name shouldBe "<tmp>0"
+          tmpIdent.typeFullName shouldBe "fn() -> ()"
+        }
+      }
+    }
+
+    "have correct jump targets" in {
+      inside(cpg.controlStructure.controlStructureTypeExact(ControlStructureTypes.MATCH).whenTrue.astChildren.l) {
+        case (case1: JumpTarget) :: (block1: Block) :: (case2: JumpTarget) :: (block2: Block) :: Nil =>
+          case1.name shouldBe "case 0"
+          case1.code shouldBe "0"
+          inside(block1.astChildren.l) { case (tmpAssign: Call) :: Nil =>
+            tmpAssign.methodFullName shouldBe Operators.assignment
+            tmpAssign.code shouldBe "<tmp>0 = foo"
+            inside(tmpAssign.argument(2)) { case cast: Call =>
+              cast.methodFullName shouldBe Operators.cast
+              cast.code shouldBe "foo as fn() -> ()"
+              cast.typeFullName shouldBe "fn() -> ()"
+              inside(cast.argument.sortBy(_.argumentIndex).l) {
+                case TypeRef(code = "fn() -> ()", typeFullName = "fn() -> ()") ::
+                    MethodRef(
+                      code = "foo",
+                      methodFullName = "rust2cpgtest::foo",
+                      typeFullName = "rust2cpgtest::foo::{fn}"
+                    ) ::
+                    Nil =>
+                  succeed
+              }
+            }
+          }
+
+          case2.name shouldBe "case _"
+          case2.code shouldBe "_"
+          inside(block2.astChildren.l) { case (block: Block) :: Nil =>
+            inside(block.astChildren.l) { case (tmpAssign: Call) :: Nil =>
+              tmpAssign.methodFullName shouldBe Operators.assignment
+              tmpAssign.code shouldBe "<tmp>0 = bar"
+              inside(tmpAssign.argument(2)) { case cast: Call =>
+                cast.methodFullName shouldBe Operators.cast
+                cast.code shouldBe "bar as fn() -> ()"
+                cast.typeFullName shouldBe "fn() -> ()"
+                inside(cast.argument.sortBy(_.argumentIndex).l) {
+                  case TypeRef(code = "fn() -> ()", typeFullName = "fn() -> ()") ::
+                      MethodRef(
+                        code = "bar",
+                        methodFullName = "rust2cpgtest::bar",
+                        typeFullName = "rust2cpgtest::bar::{fn}"
+                      ) ::
+                      Nil =>
+                    succeed
+                }
+              }
+            }
+          }
+      }
+    }
+  }
+
   "match in tail position" should {
     val cpg = code("""
         |fn main(n: i32) -> i32 {

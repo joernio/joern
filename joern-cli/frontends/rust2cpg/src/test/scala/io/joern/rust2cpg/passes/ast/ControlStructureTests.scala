@@ -314,6 +314,56 @@ class ControlStructureTests extends Rust2CpgSuite(noSysRoot = true) {
     }
   }
 
+  "if-else returning fn" should {
+    val cpg = code("""
+        |fn foo() {}
+        |fn bar() {}
+        |fn main(c: bool) {
+        | let f = if c { foo } else { bar };
+        |}
+        |""".stripMargin)
+
+    "have correct then-branch" in {
+      inside(cpg.ifBlock.whenTrue.isBlock.astChildren.isCall.isAssignment.source.isCall.l) {
+        case (cast @ Call(
+              code = "foo as fn() -> ()",
+              methodFullName = Operators.cast,
+              typeFullName = "fn() -> ()"
+            )) :: Nil =>
+          inside(cast.argument.sortBy(_.argumentIndex).l) {
+            case TypeRef(code = "fn() -> ()", typeFullName = "fn() -> ()") ::
+                MethodRef(
+                  code = "foo",
+                  methodFullName = "rust2cpgtest::foo",
+                  typeFullName = "rust2cpgtest::foo::{fn}"
+                ) ::
+                Nil =>
+              succeed
+          }
+      }
+    }
+
+    "have correct else-branch" in {
+      inside(cpg.ifBlock.whenFalse.isBlock.astChildren.isCall.isAssignment.source.isCall.l) {
+        case (cast @ Call(
+              code = "bar as fn() -> ()",
+              methodFullName = Operators.cast,
+              typeFullName = "fn() -> ()"
+            )) :: Nil =>
+          inside(cast.argument.sortBy(_.argumentIndex).l) {
+            case TypeRef(code = "fn() -> ()", typeFullName = "fn() -> ()") ::
+                MethodRef(
+                  code = "bar",
+                  methodFullName = "rust2cpgtest::bar",
+                  typeFullName = "rust2cpgtest::bar::{fn}"
+                ) ::
+                Nil =>
+              succeed
+          }
+      }
+    }
+  }
+
   "if-else in assignment" should {
     val cpg = code("""
         |fn main(c: bool) {
@@ -949,6 +999,56 @@ class ControlStructureTests extends Rust2CpgSuite(noSysRoot = true) {
 
     "have correct else-branch" in {
       cpg.ifBlock.whenFalse.isBlock.astChildren.isCall.code.l shouldBe List("<tmp>0 = 0")
+    }
+  }
+
+  "if-let-else returning fn" should {
+    val cpg = code("""
+        |fn foo() {}
+        |fn bar() {}
+        |fn main(t: (i32, i32)) {
+        | let f = if let (0, _) = t { foo } else { bar };
+        |}
+        |""".stripMargin)
+
+    "have correct then-branch" in {
+      inside(cpg.ifBlock.whenTrue.isBlock.astChildren.isCall.isAssignment.source.isCall.l) {
+        case (cast @ Call(
+              code = "foo as fn() -> ()",
+              methodFullName = Operators.cast,
+              typeFullName = "fn() -> ()"
+            )) :: Nil =>
+          inside(cast.argument.sortBy(_.argumentIndex).l) {
+            case TypeRef(code = "fn() -> ()", typeFullName = "fn() -> ()") ::
+                MethodRef(
+                  code = "foo",
+                  methodFullName = "rust2cpgtest::foo",
+                  typeFullName = "rust2cpgtest::foo::{fn}"
+                ) ::
+                Nil =>
+              succeed
+          }
+      }
+    }
+
+    "have correct else-branch" in {
+      inside(cpg.ifBlock.whenFalse.isBlock.astChildren.isCall.isAssignment.source.isCall.l) {
+        case (cast @ Call(
+              code = "bar as fn() -> ()",
+              methodFullName = Operators.cast,
+              typeFullName = "fn() -> ()"
+            )) :: Nil =>
+          inside(cast.argument.sortBy(_.argumentIndex).l) {
+            case TypeRef(code = "fn() -> ()", typeFullName = "fn() -> ()") ::
+                MethodRef(
+                  code = "bar",
+                  methodFullName = "rust2cpgtest::bar",
+                  typeFullName = "rust2cpgtest::bar::{fn}"
+                ) ::
+                Nil =>
+              succeed
+          }
+      }
     }
   }
 
