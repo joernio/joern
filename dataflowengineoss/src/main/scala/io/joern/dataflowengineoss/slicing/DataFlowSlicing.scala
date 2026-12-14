@@ -45,7 +45,7 @@ object DataFlowSlicing {
       val sinks = c.argument.l
       // Each node is expanded once, at its shortest distance from the sinks (hence breadth first). Without `dedup`
       // every path through the DDG is walked separately, which grows exponentially with the slice depth.
-      val sliceNodes      = sinks.iterator.repeat(_.ddgIn)(_.maxDepth(config.sliceDepth).bfs.dedup.emit).dedup.l
+      val sliceNodes      = sinks.iterator.repeat(_.ddgIn)(_.maxDepth(config.sliceDepth).bfs.dedup.emit).l
       val sliceNodesIdSet = sliceNodes.id.toSet
       // Lazily set up the rest if the filters are satisfied
       lazy val sliceEdges = sliceNodes
