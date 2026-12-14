@@ -75,7 +75,10 @@ Console and scripting
 
 - [scala-repl-pp](https://github.com/mpollmeier/scala-repl-pp) is the Scala REPL and script runner behind the
   console, including `--script` and server mode.
-- `cask` serves the HTTP API of the server mode (`joern --server`).
+- `cask` serves the HTTP API of the server mode (`joern --server`). The server evaluates arbitrary code, so it
+  requires authentication and refuses cross-site browser requests by default. These checks live in scala-repl-pp
+  (`replpp.server.ServerSecurity`), Joern only passes its command line options on (`ServerHandling` in
+  `console/.../BridgeBase.scala`). See [changelog/server_authentication.md](../changelog/server_authentication.md).
 - `scopt` parses the command line of the tools and frontends.
 - `upickle`/`ujson` is used for JSON.
 - `macros` provides the compile-time helpers for the console.

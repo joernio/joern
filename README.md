@@ -23,6 +23,7 @@ Specification: https://cpg.joern.io
 
 ## News / Changelog
 
+- Joern's server mode (`joern --server`) [requires authentication by default](changelog/server_authentication.md)
 - Joern v4.0.0 [migrates from overflowdb to flatgraph](changelog/4.0.0-flatgraph.md)
 - Joern v2.0.0 [upgrades from Scala2 to Scala3](changelog/2.0.0-scala3.md)
 - Joern v1.2.0 removes the `overflowdb.traversal.Traversal` class. This change is not completely backwards compatible. See [here](changelog/traversal_removal.md) for a detailed writeup.
@@ -91,8 +92,15 @@ docker run --rm -it -v /tmp:/tmp -v $(pwd):/app:rw -w /app -t ghcr.io/joernio/jo
 To run joern in server mode:
 
 ```
-docker run --rm -it -v /tmp:/tmp -v $(pwd):/app:rw -w /app -t ghcr.io/joernio/joern:master joern --server
+export JOERN_SERVER_AUTH_TOKEN=$(openssl rand -hex 32)
+docker run --rm -it -p 127.0.0.1:8080:8080 -e JOERN_SERVER_AUTH_TOKEN \
+  -v /tmp:/tmp -v $(pwd):/app:rw -w /app -t ghcr.io/joernio/joern:master \
+  joern --server --server-host 0.0.0.0 --server-allowed-host localhost
 ```
+
+The server evaluates arbitrary code, so it requires the token with every request
+(`Authorization: Bearer $JOERN_SERVER_AUTH_TOKEN`). See [server authentication](changelog/server_authentication.md)
+for clients, remote access and all options.
 
 Almalinux 9 requires the CPU to support SSE4.2. For kvm64 VM use the Almalinux 8 version instead.
 ```

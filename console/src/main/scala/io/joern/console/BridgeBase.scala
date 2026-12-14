@@ -31,6 +31,10 @@ case class Config(
   serverPort: Int = 8080,
   serverAuthUsername: Option[String] = None,
   serverAuthPassword: Option[String] = None,
+  serverAuthToken: Option[String] = None,
+  serverNoAuth: Boolean = false,
+  serverAllowedHosts: Seq[String] = Seq.empty,
+  serverAllowedOrigins: Seq[String] = Seq.empty,
   nocolors: Boolean = false,
   cpgToLoad: Option[Path] = None,
   forInputPath: Option[String] = None,
@@ -57,7 +61,10 @@ trait BridgeBase extends InteractiveShell with ScriptExecution with PluginHandli
 
   def applicationName: String
 
-  protected def parseConfig(args: Array[String]): Config = {
+  /** @param env
+    *   environment variables, used to look up the server auth token in [[ServerHandling.AuthTokenEnvVar]]
+    */
+  protected def parseConfig(args: Array[String], env: Map[String, String] = sys.env): Config = {
     val parser = new JoernOptionParser[Config](applicationName) {
       override def errorOnUnknownArgument = false
 
@@ -181,7 +188,47 @@ trait BridgeBase extends InteractiveShell with ScriptExecution with PluginHandli
 
       opt[String]("server-auth-password")
         .action((x, c) => c.copy(serverAuthPassword = Option(x)))
-        .text("Basic auth password for the CPGQL server")
+        .text(
+          "Basic auth password for the CPGQL server - command line arguments are visible to other local users, " +
+            "prefer --server-auth-token-file"
+        )
+
+      opt[Path]("server-auth-token-file")
+        .validate(path => replpp.server.ServerSecurity.readTokenFile(path).map(_ => ()))
+        .action((path, config) =>
+          config.copy(serverAuthToken = replpp.server.ServerSecurity.readTokenFile(path).toOption)
+        )
+        .text(
+          "File containing the auth token for the CPGQL server" +
+            s" (alternatively: env var ${ServerHandling.AuthTokenEnvVar})." +
+            " Clients send it as `Authorization: Bearer <token>` or as basic auth password." +
+            " If no credentials are given, a random token is generated and printed at startup."
+        )
+
+      opt[Unit]("server-no-auth")
+        .action((_, config) => config.copy(serverNoAuth = true))
+        .text("Disable authentication - DANGEROUS: anyone who can reach the server can run arbitrary code")
+
+      opt[String]("server-allowed-host")
+        .unbounded()
+        .action((host, config) => config.copy(serverAllowedHosts = config.serverAllowedHosts :+ host))
+        .text(
+          "Additional host name accepted in the Host header (loopback names and --server-host are always accepted)," +
+            " '*' to accept any. May be given multiple times."
+        )
+
+      opt[String]("server-allowed-origin")
+        .unbounded()
+        .action((origin, config) => config.copy(serverAllowedOrigins = config.serverAllowedOrigins :+ origin))
+        .text(
+          "Browser origin (e.g. http://localhost:3000) allowed to send requests to the CPGQL server." +
+            " By default, browser requests from other websites are refused. May be given multiple times."
+        )
+
+      checkConfig { config =>
+        if (config.server) replpp.server.Config.validate(ServerHandling.serverConfig(config, replpp.Config()))
+        else success
+      }
 
       note("Misc")
 
@@ -217,8 +264,9 @@ trait BridgeBase extends InteractiveShell with ScriptExecution with PluginHandli
         .text("Print this help text")
     }
 
+    val tokenFromEnv = env.get(ServerHandling.AuthTokenEnvVar).map(_.trim).filter(_.nonEmpty)
     // note: if config is really `None` an error message would have been displayed earlier
-    parser.parse(args, Config()).get
+    parser.parse(args, Config(serverAuthToken = tokenFromEnv)).get
   }
 
   /** Entry point for Joern's integrated REPL and plugin manager */
@@ -483,15 +531,26 @@ trait ServerHandling { this: BridgeBase =>
       scalacOptions = config.scalacOptions
     )
 
-    replpp.server.ReplServer.startHttpServer(
-      replpp.server.Config(
-        baseConfig,
-        serverHost = config.serverHost,
-        serverPort = config.serverPort,
-        serverAuthUsername = config.serverAuthUsername,
-        serverAuthPassword = config.serverAuthPassword
-      )
-    )
+    replpp.server.ReplServer.startHttpServer(ServerHandling.serverConfig(config, baseConfig))
   }
 
+}
+
+object ServerHandling {
+  val AuthTokenEnvVar = "JOERN_SERVER_AUTH_TOKEN"
+
+  def serverConfig(config: Config, baseConfig: replpp.Config): replpp.server.Config = {
+    replpp.server.Config(
+      baseConfig,
+      serverHost = config.serverHost,
+      serverPort = config.serverPort,
+      serverAuthUsername = config.serverAuthUsername,
+      serverAuthPassword = config.serverAuthPassword,
+      serverAuthToken = config.serverAuthToken,
+      serverNoAuth = config.serverNoAuth,
+      serverAllowedHosts = config.serverAllowedHosts,
+      serverAllowedOrigins = config.serverAllowedOrigins,
+      serverAuthTokenEnvVar = AuthTokenEnvVar
+    )
+  }
 }
