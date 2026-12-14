@@ -94,10 +94,11 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
     // NB: ParenExpr/MacroExpr have the same adjustments as their inner Expr, so we apply them only once.
     case parenExpr: ParenExpr => visitExpr(parenExpr.expr)
     case macroExpr: MacroExpr => visitMacroExpr(macroExpr)
-    case _                    =>
-      val adjustments = expr.adjustments.getOrElse(Nil)
-      val exprAst     = dispatchVisitExpr(expr)
-      adjustments.foldLeft(exprAst)(lowerAdjustment(expr, _, _))
+    case _                    => lowerAdjustments(expr, dispatchVisitExpr(expr), expr.adjustments.getOrElse(Nil))
+  }
+
+  private def lowerAdjustments(expr: Expr, exprAst: Ast, adjustments: Seq[Adjustment]): Ast = {
+    adjustments.foldLeft(exprAst)(lowerAdjustment(expr, _, _))
   }
 
   private def dispatchVisitExpr(expr: Expr): Ast = expr match {
@@ -115,13 +116,13 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
     case fieldExpr: FieldExpr           => visitFieldExpr(fieldExpr)
     case forExpr: ForExpr               => visitForExpr(forExpr)
     case formatArgsExpr: FormatArgsExpr => visitFormatArgsExpr(formatArgsExpr)
-    case ifExpr: IfExpr                 => visitIfExpr(ifExpr, visitExpr)
+    case ifExpr: IfExpr                 => visitIfExpr(ifExpr, _ => visitExpr)
     case includeBytes: IncludeBytesExpr => visitIncludeBytesExpr(includeBytes)
     case indexExpr: IndexExpr           => visitIndexExpr(indexExpr)
     case literal: Literal               => visitLiteral(literal)
     case loopExpr: LoopExpr             => visitLoopExpr(loopExpr)
     case macroExpr: MacroExpr           => visitMacroExpr(macroExpr)
-    case matchExpr: MatchExpr           => visitMatchExpr(matchExpr, visitExpr)
+    case matchExpr: MatchExpr           => visitMatchExpr(matchExpr, _ => visitExpr)
     case methodCallExpr: MethodCallExpr => visitMethodCallExpr(methodCallExpr)
     case x: OffsetOfExpr                => notHandledYet(x)
     case expr: ParenExpr                => visitExpr(expr.expr)
@@ -920,9 +921,9 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
 
   // BlockExpr =
   //  AnyAttr* Label? (TryBlockModifier | 'unsafe' | ('async' 'move'?) | ('gen' 'move'?) | 'const') StmtList
-  private def visitBlockExpr(blockExpr: BlockExpr, lowerTail: Expr => Ast = visitExpr): Ast = {
+  private def visitBlockExpr(blockExpr: BlockExpr, lowerTail: Seq[Adjustment] => Expr => Ast = _ => visitExpr): Ast = {
     val stmts = contextStack.within(new BlockContext) {
-      visitStmtList(blockExpr.stmtList, lowerTail)
+      visitStmtList(blockExpr.stmtList, lowerTail(blockExpr.adjustments.getOrElse(Nil)))
     }
     val block = blockNode(blockExpr)
     Ast(block).withChildren(stmts)
@@ -1210,7 +1211,7 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
   // IfExpr =
   //  AnyAttr* 'if' condition:Expr then_branch:BlockExpr
   //  ('else' else_branch:(IfExpr | BlockExpr))?
-  private def visitIfExpr(ifExpr: IfExpr, lowerTail: Expr => Ast): Ast = {
+  private def visitIfExpr(ifExpr: IfExpr, lowerTail: Seq[Adjustment] => Expr => Ast): Ast = {
     ifExpr.expr match {
       case letExpr: LetExpr =>
         lowerIfLet(ifExpr, letExpr, lowerTail)
@@ -1224,7 +1225,7 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
     }
   }
 
-  private def lowerElseBranch(elseBranch: IfExpr | BlockExpr, lowerTail: Expr => Ast): Ast = {
+  private def lowerElseBranch(elseBranch: IfExpr | BlockExpr, lowerTail: Seq[Adjustment] => Expr => Ast): Ast = {
     elseBranch match {
       case elseIf: IfExpr       => visitIfExpr(elseIf, lowerTail)
       case blockExpr: BlockExpr => visitBlockExpr(blockExpr, lowerTail)
@@ -1270,8 +1271,11 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
     val typeFullName   = typeFullNameForExpr(ifExpr)
     val tmpLocalAst    = localAst(ifExpr, tmpName, tmpName, typeFullName)
     val mkTmpIdentAst  = () => identifierAst(ifExpr, tmpName, tmpName, typeFullName)
-    val mkTmpAssignAst = (tailExpr: Expr) =>
-      callAst(assignmentNode(tailExpr, s"$tmpName = ${code(tailExpr)}"), Seq(mkTmpIdentAst(), visitRhsExpr(tailExpr)))
+    val mkTmpAssignAst = (adjustments: Seq[Adjustment]) =>
+      (tailExpr: Expr) => {
+        val rhsAst = lowerAdjustments(tailExpr, visitRhsExpr(tailExpr), adjustments)
+        callAst(assignmentNode(tailExpr, s"$tmpName = ${code(tailExpr)}"), Seq(mkTmpIdentAst(), rhsAst))
+      }
 
     val ifAst = visitIfExpr(ifExpr, mkTmpAssignAst)
     blockAst(blockNode(ifExpr, code(ifExpr), typeFullName), tmpLocalAst :: ifAst :: mkTmpIdentAst() :: Nil)
@@ -1288,8 +1292,11 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
     val typeFullName   = typeFullNameForExpr(matchExpr)
     val tmpLocalAst    = localAst(matchExpr, tmpName, tmpName, typeFullName)
     val mkTmpIdentAst  = () => identifierAst(matchExpr, tmpName, tmpName, typeFullName)
-    val mkTmpAssignAst = (tailExpr: Expr) =>
-      callAst(assignmentNode(tailExpr, s"$tmpName = ${code(tailExpr)}"), Seq(mkTmpIdentAst(), visitRhsExpr(tailExpr)))
+    val mkTmpAssignAst = (adjustments: Seq[Adjustment]) =>
+      (tailExpr: Expr) => {
+        val rhsAst = lowerAdjustments(tailExpr, visitRhsExpr(tailExpr), adjustments)
+        callAst(assignmentNode(tailExpr, s"$tmpName = ${code(tailExpr)}"), Seq(mkTmpIdentAst(), rhsAst))
+      }
 
     val matchBlockAst = visitMatchExpr(matchExpr, mkTmpAssignAst)
     blockAst(
@@ -1366,7 +1373,7 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
   //     body-else
   //   }
   // }
-  private def lowerIfLet(ifExpr: IfExpr, letExpr: LetExpr, lowerTail: Expr => Ast): Ast = {
+  private def lowerIfLet(ifExpr: IfExpr, letExpr: LetExpr, lowerTail: Seq[Adjustment] => Expr => Ast): Ast = {
     val tmpName       = contextStack.nextTmpName()
     val exprAst       = visitRhsExpr(letExpr.expr)
     val typeFullName  = exprAst.rootType.getOrElse(Defines.Any)
@@ -1378,7 +1385,8 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
     val thenAst = contextStack.within(new BlockContext) {
       val localAsts   = createLocalsForBindings(collectPatternBindings(letExpr.pat))
       val assignments = createAssignmentsForPattern(letExpr.pat, mkTmpIdentAst)
-      val bodyAsts    = visitStmtList(ifExpr.thenBranch.stmtList, lowerTail)
+      val bodyAsts    =
+        visitStmtList(ifExpr.thenBranch.stmtList, lowerTail(ifExpr.thenBranch.adjustments.getOrElse(Nil)))
       blockAst(blockNode(ifExpr.thenBranch), (localAsts ++ assignments ++ bodyAsts).toList)
     }
 
@@ -1408,7 +1416,7 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
   //    else
   //   }
   // }
-  private def lowerIfLetChain(ifExpr: IfExpr, binExpr: BinExpr, lowerTail: Expr => Ast): Ast = {
+  private def lowerIfLetChain(ifExpr: IfExpr, binExpr: BinExpr, lowerTail: Seq[Adjustment] => Expr => Ast): Ast = {
     val (bindingAsts, conditionAst, thenAst) = contextStack.within(new BlockContext) {
       val (bindingAsts, conditionAst) = lowerLetChain(binExpr)
       val thenAst                     = visitBlockExpr(ifExpr.thenBranch, lowerTail)
@@ -2403,7 +2411,7 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
   //    ...
   //  }
   // }
-  private def visitMatchExpr(matchExpr: MatchExpr, lowerTail: Expr => Ast): Ast = {
+  private def visitMatchExpr(matchExpr: MatchExpr, lowerTail: Seq[Adjustment] => Expr => Ast): Ast = {
     val mkSourceAst = () => visitRhsExpr(matchExpr.expr)
     // When it's already an identifier, we don't need to assign it a fresh tmp.
     if (isIdentifierWithoutAdjustments(matchExpr.expr)) {
@@ -2432,7 +2440,11 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
     case _                  => false
   }
 
-  private def lowerMatchArm(matchArm: MatchArm, mkSourceAst: () => Ast, lowerTail: Expr => Ast): Seq[Ast] = {
+  private def lowerMatchArm(
+    matchArm: MatchArm,
+    mkSourceAst: () => Ast,
+    lowerTail: Seq[Adjustment] => Expr => Ast
+  ): Seq[Ast] = {
     val matchArmBlock = contextStack.within(new BlockContext) {
       val bindingAsts = createLocalsForBindings(collectPatternBindings(matchArm.pat)) ++ createAssignmentsForPattern(
         matchArm.pat,
@@ -2441,7 +2453,7 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
       val mkArmBodyAst = () =>
         matchArm.expr match {
           case blockExpr: BlockExpr => visitBlockExpr(blockExpr, lowerTail)
-          case expr: Expr           => lowerTail(expr)
+          case expr: Expr           => lowerTail(Nil)(expr)
         }
       val bodyAsts = matchArm.matchGuard match {
         case Some(matchGuard) =>
