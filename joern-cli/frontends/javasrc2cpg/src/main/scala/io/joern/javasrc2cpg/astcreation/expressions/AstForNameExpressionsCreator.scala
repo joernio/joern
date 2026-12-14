@@ -1,7 +1,8 @@
 package io.joern.javasrc2cpg.astcreation.expressions
 
 import com.github.javaparser.ast.Node
-import com.github.javaparser.ast.expr.NameExpr
+import scala.jdk.OptionConverters.RichOptional
+import com.github.javaparser.ast.expr.{FieldAccessExpr, MethodCallExpr, NameExpr}
 import com.github.javaparser.resolution.declarations.ResolvedFieldDeclaration
 import io.joern.javasrc2cpg.astcreation.{AstCreator, ExpectedType}
 import io.joern.javasrc2cpg.util.NameConstants
@@ -65,6 +66,7 @@ trait AstForNameExpressionsCreator { this: AstCreator =>
   ): Ast = {
     val base =
       if (isStatic) {
+        typeInfoCalc.registerType(baseTypeDeclFullName)
         val typ = NewTypeRef()
           .code(baseTypeDeclName)
           .typeFullName(baseTypeDeclFullName)
@@ -92,7 +94,7 @@ trait AstForNameExpressionsCreator { this: AstCreator =>
         )
 
       case _ =>
-        scope.lookupStaticImport(name) match {
+        scope.lookupStaticImport(name).filterNot(_ => isTypeQualifier(nameExpr, name)) match {
           case Some(declaringTypeFullName) =>
             createImplicitBaseFieldAccess(
               isStatic = true,
@@ -106,6 +108,20 @@ trait AstForNameExpressionsCreator { this: AstCreator =>
           case None =>
             Ast(identifierNode(nameExpr, name, name, typeFullName.getOrElse(defaultTypeFallback())))
         }
+    }
+  }
+
+  /** A name used as the qualifier of a field access or method call that cannot be resolved as a field, but is either an
+    * imported type or part of an otherwise resolvable expression, refers to a type (e.g., `System` in `System.out`) and
+    * must not be mistaken for a statically imported field.
+    */
+  private def isTypeQualifier(nameExpr: NameExpr, name: String): Boolean = {
+    val qualifiedExpr = nameExpr.getParentNode.toScala.collect {
+      case access: FieldAccessExpr if access.getScope eq nameExpr              => access
+      case call: MethodCallExpr if call.getScope.toScala.exists(_ eq nameExpr) => call
+    }
+    qualifiedExpr.exists { expr =>
+      scope.lookupType(name, includeWildcards = false).isDefined || expressionReturnTypeFullName(expr).isDefined
     }
   }
 
