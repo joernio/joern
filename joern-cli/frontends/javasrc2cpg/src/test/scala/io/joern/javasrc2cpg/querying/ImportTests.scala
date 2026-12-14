@@ -131,6 +131,50 @@ class ImportTests extends JavaSrcCode2CpgFixture {
     }
   }
 
+  "an unresolved static wildcard import and a qualifier that resolves to a JDK class" should {
+    lazy val cpg = code(
+      """
+        |package repro;
+        |
+        |import static org.hamcrest.Matchers.*;
+        |
+        |public class ReproTest {
+        |    public void report(int value) {
+        |        int doubled = value * 2;
+        |        System.out.println(doubled);
+        |    }
+        |}""".stripMargin,
+      fileName = "ReproTest.java"
+    )
+
+    "not read the qualifier as a field of the wildcard-imported class" in {
+      cpg.typeRef.typeFullName.l shouldBe Nil
+      cpg.method.name("report").ast.isIdentifier.name("System").typeFullName.l shouldBe List("java.lang.System")
+    }
+  }
+
+  "an unresolved static wildcard import and an unresolved name" should {
+    lazy val cpg = code(
+      """
+        |package repro;
+        |
+        |import static org.hamcrest.Matchers.*;
+        |
+        |public class ReproTest {
+        |    public int report() {
+        |        return FOO;
+        |    }
+        |}""".stripMargin,
+      fileName = "ReproTest.java"
+    )
+
+    "guess a field of the imported class and create a TYPE node for it" in {
+      cpg.typeRef.typeFullName.l shouldBe List("org.hamcrest.Matchers")
+      cpg.typeRef.filter(_.evalTypeOut.isEmpty).l shouldBe Nil
+      cpg.typ.fullNameExact("org.hamcrest.Matchers").size shouldBe 1
+    }
+  }
+
   "an import with extra whitespace between `import` and the package name" should {
     lazy val cpg = code(
       """
