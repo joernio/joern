@@ -8,13 +8,16 @@ import scala.annotation.unused
 
 object DefaultSemantics {
 
-  /** @return
-    *   a default set of common external procedure calls for all languages.
+  /** Built once, as merging the flow lists is expensive and `apply` is used as a default argument on hot paths such as
+    * `ddgIn`. It must never be handed out directly, because [[FullNameSemantics.initialize]] mutates it.
     */
-  def apply(): FullNameSemantics = {
-    val list = operatorFlows ++ cFlows ++ javaFlows
-    FullNameSemantics.fromList(list)
-  }
+  private lazy val prototype: FullNameSemantics = FullNameSemantics.fromList(operatorFlows ++ cFlows ++ javaFlows)
+
+  /** @return
+    *   a default set of common external procedure calls for all languages. Each call returns an independent instance,
+    *   so initializing one with a CPG does not affect others.
+    */
+  def apply(): FullNameSemantics = prototype.uninitializedCopy
 
   private def F = (x: String, y: List[(Int, Int)]) => FlowSemantic.from(x, y)
 
