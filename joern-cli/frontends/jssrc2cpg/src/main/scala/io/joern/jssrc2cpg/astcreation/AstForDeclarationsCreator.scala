@@ -156,20 +156,17 @@ trait AstForDeclarationsCreator(implicit withSchemaValidation: ValidationMode) {
 
     val specifierAsts = specifiers.map {
       case (Some(name), Some(alias)) =>
-        val strippedCode  = cleanImportName(exportName).stripPrefix("_")
         val exportCallAst = createExportCallAst(alias.code, ExportKeyword, declaration)
         if (exportName != ExportKeyword) {
           diffGraph.addNode(dependencyNode(alias.code, exportName.stripPrefix("_"), RequireKeyword))
-          createExportAssignmentCallAst(name.code, exportCallAst, declaration, Option(s"_$strippedCode"))
+          createExportAssignmentCallAst(name.code, exportCallAst, declaration, Option(importLocalName(exportName)))
         } else {
           createExportAssignmentCallAst(name.code, exportCallAst, declaration, None)
         }
       case (None, Some(alias)) =>
         diffGraph.addNode(dependencyNode(alias.code, exportName.stripPrefix("_"), RequireKeyword))
         val exportCallAst = createExportCallAst(alias.code, ExportKeyword, declaration)
-        // must match the local declared by createAstForFrom
-        val importedName = s"_${cleanImportName(exportName).stripPrefix("_")}"
-        createExportAssignmentCallAst(importedName, exportCallAst, declaration, None)
+        createExportAssignmentCallAst(importLocalName(exportName), exportCallAst, declaration, None)
       case _ => Ast()
     }
 
@@ -302,6 +299,14 @@ trait AstForDeclarationsCreator(implicit withSchemaValidation: ValidationMode) {
     stripped.substring(stripped.lastIndexOf("/") + 1)
   } else name
 
+  /** The name of the local variable that holds the `require`d module of a re-export. [[createAstForFrom]] declares it
+    * and every re-export of that module must refer to it by this very name.
+    *
+    * @param fromName
+    *   the source of the re-export, prefixed with `_` as returned by [[extractExportFromNameFromExportDecl]]
+    */
+  private def importLocalName(fromName: String): String = s"_${cleanImportName(fromName).stripPrefix("_")}"
+
   /** `require("from")` as generated for imports and re-exports: a statically dispatched call without receiver. */
   private def staticRequireCallAst(node: BabelNode, from: String): Ast = {
     val argNode = literalNode(node, s"\"$from\"", None)
@@ -313,9 +318,8 @@ trait AstForDeclarationsCreator(implicit withSchemaValidation: ValidationMode) {
     if (fromName == ExportKeyword) {
       Ast()
     } else {
-      val strippedCode = cleanImportName(fromName).stripPrefix("_")
-      val id           = identifierNode(declaration, s"_$strippedCode")
-      val nLocalNode   = localNode(declaration, id.code, id.code, Defines.Any).order(0)
+      val id         = identifierNode(declaration, importLocalName(fromName))
+      val nLocalNode = localNode(declaration, id.code, id.code, Defines.Any).order(0)
       scope.addVariable(id.code, nLocalNode, Defines.Any, VariableScopeManager.ScopeType.BlockScope)
       scope.addVariableReference(id.code, id, Defines.Any, EvaluationStrategies.BY_REFERENCE)
       diffGraph.addEdge(localAstParentStack.head, nLocalNode, EdgeTypes.AST)
