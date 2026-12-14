@@ -167,7 +167,9 @@ trait AstForDeclarationsCreator(implicit withSchemaValidation: ValidationMode) {
       case (None, Some(alias)) =>
         diffGraph.addNode(dependencyNode(alias.code, exportName.stripPrefix("_"), RequireKeyword))
         val exportCallAst = createExportCallAst(alias.code, ExportKeyword, declaration)
-        createExportAssignmentCallAst(exportName, exportCallAst, declaration, None)
+        // must match the local declared by createAstForFrom
+        val importedName = s"_${cleanImportName(exportName).stripPrefix("_")}"
+        createExportAssignmentCallAst(importedName, exportCallAst, declaration, None)
       case _ => Ast()
     }
 
