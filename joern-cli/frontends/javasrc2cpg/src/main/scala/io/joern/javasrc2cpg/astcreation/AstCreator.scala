@@ -1,6 +1,7 @@
 package io.joern.javasrc2cpg.astcreation
 
-import com.github.javaparser.ast.`type`.Type
+import com.github.javaparser.ast.`type`.{ClassOrInterfaceType, Type}
+import com.github.javaparser.ast.body.{MethodDeclaration, TypeDeclaration}
 import com.github.javaparser.ast.expr.*
 import com.github.javaparser.ast.nodeTypes.{NodeWithName, NodeWithSimpleName}
 import com.github.javaparser.ast.{CompilationUnit, ImportDeclaration, Node, PackageDeclaration}
@@ -326,23 +327,77 @@ class AstCreator(
     val resolvedTypeOption = tryWithSafeStackOverflow(expr.calculateResolvedType()) match {
       case Failure(ex) =>
         ex match {
-          // If ast parser fails to resolve type, try resolving locally by using name
-          // Precaution when resolving by name, we only want to resolve for case when the expr is solely a MethodCallExpr
+          // If ast parser fails to resolve type, try resolving locally from the declarations of the called method.
+          // Precaution when resolving locally, we only want to resolve for case when the expr is solely a MethodCallExpr
           // and doesn't have a scope to it
-          case symbolException: UnsolvedSymbolException =>
+          case _: UnsolvedSymbolException =>
             expr match {
-              case callExpr: MethodCallExpr =>
-                callExpr.getScope.toScala match {
-                  case Some(_: Expression) => None
-                  case _                   => scope.lookupType(symbolException.getName, includeWildcards = false)
-                }
-              case _ => None
+              case callExpr: MethodCallExpr if callExpr.getScope.isEmpty => unscopedCallReturnTypeFullName(callExpr)
+              case _                                                     => None
             }
           case _ => None
         }
       case Success(resolvedType) => typeInfoCalc.fullNameWithoutRegistering(resolvedType)
     }
     resolvedTypeOption.orElse(exprNameFromStack(expr))
+  }
+
+  /** Fallback for an unscoped call that JavaParser cannot resolve, e.g., because a type involved is not on the
+    * classpath. The name of the symbol JavaParser failed on is not used: it may belong to a parameter of any overload
+    * and which one is hit first depends on the iteration order of an identity-hashed set inside JavaParser.
+    *
+    * Instead, the candidate declarations are collected from the enclosing types and their ancestors, in a fixed order.
+    * The return type is only returned if all candidates that could accept the arguments agree on it.
+    */
+  private def unscopedCallReturnTypeFullName(callExpr: MethodCallExpr): Option[String] = {
+    val argumentCount = callExpr.getArguments.size()
+    val candidates    = candidateMethodsForUnscopedCall(callExpr).filter { method =>
+      val parameters = method.getParameters.asScala
+      parameters.size == argumentCount ||
+      (parameters.lastOption.exists(_.isVarArgs) && argumentCount >= parameters.size - 1)
+    }
+
+    val returnTypes = candidates.map(method => declaredReturnTypeFullName(method.getType))
+    returnTypes.distinct match {
+      case List(Some(returnType)) => Some(returnType)
+      case _                      => None
+    }
+  }
+
+  /** The methods named like the call in the innermost enclosing type (including its ancestors) that declares any, as
+    * Java does not consider outer types once an inner type has a member with that name.
+    */
+  private def candidateMethodsForUnscopedCall(callExpr: MethodCallExpr): List[MethodDeclaration] = {
+    val enclosingTypes =
+      Iterator
+        .iterate(callExpr.findAncestor(classOf[TypeDeclaration[?]]).toScala)(
+          _.flatMap(_.findAncestor(classOf[TypeDeclaration[?]]).toScala)
+        )
+        .takeWhile(_.isDefined)
+        .flatten
+        .toList
+
+    enclosingTypes.iterator
+      .map { typeDecl =>
+        val ancestorDecls = tryWithSafeStackOverflow(typeDecl.resolve().getAllAncestors.asScala.toList).getOrElse(Nil)
+        val ancestorAsts  = ancestorDecls.flatMap(_.getTypeDeclaration.toScala).flatMap(_.toAst.toScala)
+        (typeDecl :: ancestorAsts.collect { case decl: TypeDeclaration[?] => decl })
+          .flatMap(_.getMethodsByName(callExpr.getNameAsString).asScala)
+      }
+      .find(_.nonEmpty)
+      .getOrElse(Nil)
+  }
+
+  private def declaredReturnTypeFullName(returnType: Type): Option[String] = {
+    tryWithSafeStackOverflow(symbolSolver.toResolvedType(returnType, classOf[ResolvedType])) match {
+      case Success(resolvedType)               => typeInfoCalc.fullNameWithoutRegistering(resolvedType)
+      case Failure(_: UnsolvedSymbolException) =>
+        returnType match {
+          case classType: ClassOrInterfaceType => scope.lookupType(classType.getNameWithScope, includeWildcards = false)
+          case _                               => None
+        }
+      case Failure(_) => None
+    }
   }
 
   private def exprNameFromStack(expr: Expression): Option[String] = expr match {
