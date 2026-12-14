@@ -55,6 +55,11 @@ class FullNameSemantics private (methodToSemantic: Map[String, FlowSemantic]) ex
 
   def elements: List[FlowSemantic] = methodToSemantic.values.toList
 
+  /** A new instance with the same flow semantics but without any state from [[initialize]]. The (immutable) semantics
+    * are shared, so this is cheap compared to rebuilding them with [[FullNameSemantics.fromList]].
+    */
+  def uninitializedCopy: FullNameSemantics = new FullNameSemantics(methodToSemantic)
+
   private def forMethod(fullName: String): Option[FlowSemantic] = regexMatchedFullNames.get(fullName) match {
     case Some(matchedFullName) => methodToSemantic.get(matchedFullName)
     case None                  => methodToSemantic.get(fullName)

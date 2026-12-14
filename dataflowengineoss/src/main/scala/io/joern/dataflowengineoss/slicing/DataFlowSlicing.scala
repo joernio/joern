@@ -42,8 +42,10 @@ object DataFlowSlicing {
   private class TrackDataFlowTask(config: DataFlowConfig, c: Call) {
 
     def call(): Option[DataFlowSlice] = {
-      val sinks           = c.argument.l
-      val sliceNodes      = sinks.iterator.repeat(_.ddgIn)(_.maxDepth(config.sliceDepth).emit).dedup.l
+      val sinks = c.argument.l
+      // Each node is expanded once, at its shortest distance from the sinks (hence breadth first). Without `dedup`
+      // every path through the DDG is walked separately, which grows exponentially with the slice depth.
+      val sliceNodes      = sinks.iterator.repeat(_.ddgIn)(_.maxDepth(config.sliceDepth).bfs.dedup.emit).l
       val sliceNodesIdSet = sliceNodes.id.toSet
       // Lazily set up the rest if the filters are satisfied
       lazy val sliceEdges = sliceNodes
