@@ -168,10 +168,36 @@ trait AstForTypesCreator(implicit withSchemaValidation: ValidationMode) { this: 
     case _                        => None
   }
 
+  private case class MethodSignature(isStatic: Boolean, kind: String, key: String)
+
+  private def methodSignatureOf(member: BabelNode): Option[MethodSignature] = member match {
+    case method: ClassMethod        => Some(MethodSignature(method.static, method.kind, method.key.code))
+    case method: ClassPrivateMethod => Some(MethodSignature(method.static, method.kind, method.key.code))
+    case method: TSDeclareMethod    => Some(MethodSignature(method.static, method.kind, method.key.code))
+    case _                          => None
+  }
+
+  /** Overload signatures only exist for the type checker. When a method has an implementation in the same class, we
+    * only emit that one: otherwise the signatures take over the plain name of the method and the implementation ends up
+    * with a numbered one.
+    */
+  private def withoutOverloadedMethodSignatures(members: Seq[BabelNode]): Seq[BabelNode] = {
+    val implemented = members
+      .collect { case method: (ClassMethod | ClassPrivateMethod) =>
+        methodSignatureOf(method)
+      }
+      .flatten
+      .toSet
+    members.filterNot {
+      case signature: TSDeclareMethod => methodSignatureOf(signature).exists(implemented.contains)
+      case _                          => false
+    }
+  }
+
   /** The members declared in the body of a class or an interface. */
   private def declaredMembersOf(node: BabelNode): Seq[BabelNode] = node match {
-    case n: ClassDeclaration       => n.body.body
-    case n: ClassExpression        => n.body.body
+    case n: ClassDeclaration       => withoutOverloadedMethodSignatures(n.body.body)
+    case n: ClassExpression        => withoutOverloadedMethodSignatures(n.body.body)
     case n: TSInterfaceDeclaration => n.body.body
     case _                         => Seq.empty
   }

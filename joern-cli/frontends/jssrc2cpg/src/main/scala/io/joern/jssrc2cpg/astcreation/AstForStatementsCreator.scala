@@ -30,11 +30,47 @@ trait AstForStatementsCreator(implicit withSchemaValidation: ValidationMode) { t
       case _ => 2
     }
 
+  private def functionDeclarationOf(statement: BabelNode): Option[FunctionDeclaration | TSDeclareFunction] =
+    statement match {
+      case function: FunctionDeclaration       => Some(function)
+      case function: TSDeclareFunction         => Some(function)
+      case exportNamed: ExportNamedDeclaration =>
+        exportNamed.declaration.collect {
+          case function: FunctionDeclaration => function
+          case function: TSDeclareFunction   => function
+        }
+      case exportDefault: ExportDefaultDeclaration =>
+        exportDefault.declaration match {
+          case function: FunctionDeclaration => Some(function)
+          case function: TSDeclareFunction   => Some(function)
+          case _                             => None
+        }
+      case _ => None
+    }
+
+  /** Overload signatures only exist for the type checker. When a function has an implementation in the same statement
+    * list, we only emit that one: otherwise the signatures take over the plain name of the function and the
+    * implementation ends up with a numbered one.
+    */
+  private def withoutOverloadSignatures(statements: Seq[BabelNode]): Seq[BabelNode] = {
+    val implementedNames = statements
+      .flatMap(functionDeclarationOf)
+      .collect { case function: FunctionDeclaration => function.id.map(_.name) }
+      .flatten
+      .toSet
+    statements.filterNot { statement =>
+      functionDeclarationOf(statement) match {
+        case Some(signature: TSDeclareFunction) => signature.id.exists(id => implementedNames.contains(id.name))
+        case _                                  => false
+      }
+    }
+  }
+
   protected def createBlockStatementAsts(
     statements: Seq[BabelNode],
     astForHandler: BabelNode => Ast = astForNodeWithFunctionReferenceAndCall
   ): List[Ast] = {
-    sortBlockStatements(statements.toList).map(astForHandler)
+    sortBlockStatements(withoutOverloadSignatures(statements).toList).map(astForHandler)
   }
 
   protected def astForWithStatement(withStatement: WithStatement): Ast = {
