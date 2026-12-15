@@ -154,8 +154,8 @@ class AstCreationPass(
       .flatMap(file => Try(Paths.get(file).toRealPath()).toOption)
       .filter(path => path.startsWith(root) && fileExtensions.exists(StringUtils.endsWithIgnoreCase(path.toString, _)))
       .map(_.toString)
-      .toSet
       .toList
+      .distinct
       .sorted
     SourceFiles
       .filterFiles(
