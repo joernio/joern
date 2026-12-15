@@ -1,9 +1,8 @@
 package io.joern.c2cpg.astcreation
 
-import io.joern.c2cpg.passes.FunctionDeclNodePass
+import io.joern.c2cpg.passes.{AstCreationPass, FunctionDeclNodePass}
 import io.joern.x2cpg.AstNodeBuilder.dependencyNode
 import io.joern.x2cpg.Ast
-import io.joern.x2cpg.SourceFiles
 import io.shiftleft.codepropertygraph.generated.EdgeTypes
 import io.shiftleft.codepropertygraph.generated.nodes.{ExpressionNew, NewCall, NewTag}
 import io.shiftleft.semanticcpg.language.importresolver.EvaluatedImport
@@ -241,7 +240,7 @@ trait AstCreatorHelper { this: AstCreator =>
       case Success(value) if value.nonEmpty => value
       case _                                => filename
     }
-    relativePathCache.getOrElseUpdate(rawPath, SourceFiles.toRelativePath(rawPath, config.inputPath))
+    relativePathCache.getOrElseUpdate(rawPath, AstCreationPass.relativeUnderInput(rawPath, config.inputPath))
   }
 
   protected def astForNode(node: IASTNode): Ast = {

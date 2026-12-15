@@ -73,6 +73,12 @@ object AstCreationPass {
     }
   }
 
+  private[c2cpg] def relativeUnderInput(path: String, inputPath: String): String = {
+    val relative = SourceFiles.toRelativePath(path, inputPath)
+    if (Paths.get(relative).isAbsolute) SourceFiles.toRelativePathIfBelow(path, inputPath)
+    else relative
+  }
+
 }
 
 class AstCreationPass(
@@ -234,7 +240,7 @@ class AstCreationPass(
     accumulator: Accumulator
   ): Unit = {
     val (path, language)   = fileAndLanguage
-    val relPath            = SourceFiles.toRelativePath(path.toString, config.inputPath)
+    val relPath            = AstCreationPass.relativeUnderInput(path.toString, config.inputPath)
     val (gotCpg, duration) = TimeUtils.time {
       val parseResult = cdtParser.parse(path, language, accumulator)
       parseResult match {
