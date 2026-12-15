@@ -511,6 +511,16 @@ class DependencyAstCreationPassTests extends JsSrc2CpgSuite {
       dep4ExpAssignment.target.code shouldBe "exports.ModuleB"
     }
 
+    "use the same identifier for the import and the export of a namespace re-export from a relative path" in {
+      val cpg = code("export * as FooBar from './foo.bar';")
+
+      cpg.assignment.code.l shouldBe List("var _foo.bar = require(\"./foo.bar\")", "exports.FooBar = _foo.bar")
+      cpg.identifier.code(".*foo.*").name.distinct.l shouldBe List("_foo.bar")
+
+      val List(local) = cpg.local.nameExact("_foo.bar").l
+      local.referencingIdentifiers.name.l shouldBe List("_foo.bar", "_foo.bar")
+    }
+
   }
 
 }
