@@ -3,6 +3,7 @@ package io.joern.c2cpg.astcreation
 import io.joern.c2cpg.passes.FunctionDeclNodePass
 import io.joern.x2cpg.AstNodeBuilder.dependencyNode
 import io.joern.x2cpg.Ast
+import io.joern.x2cpg.SourceFiles
 import io.shiftleft.codepropertygraph.generated.EdgeTypes
 import io.shiftleft.codepropertygraph.generated.nodes.{ExpressionNew, NewCall, NewTag}
 import io.shiftleft.semanticcpg.language.importresolver.EvaluatedImport
@@ -18,8 +19,6 @@ import scala.util.control.NonFatal
 import scala.util.{Success, Try}
 
 trait AstCreatorHelper { this: AstCreator =>
-
-  private val resolvedInputPath: Path = Paths.get(config.inputPath).toAbsolutePath.normalize()
 
   private val scopeLocalUniqueNames: mutable.Map[String, Int] = mutable.HashMap.empty
   private val file2OffsetTable: Array[Int]                    = genFileOffsetTable()
@@ -242,18 +241,7 @@ trait AstCreatorHelper { this: AstCreator =>
       case Success(value) if value.nonEmpty => value
       case _                                => filename
     }
-    relativePathCache.getOrElseUpdate(
-      rawPath, {
-        val absPath = Paths.get(rawPath).normalize()
-        if (absPath.equals(resolvedInputPath)) {
-          absPath.getFileName.toString
-        } else if (absPath.startsWith(resolvedInputPath)) {
-          resolvedInputPath.relativize(absPath).toString
-        } else {
-          rawPath
-        }
-      }
-    )
+    relativePathCache.getOrElseUpdate(rawPath, SourceFiles.toRelativePath(rawPath, config.inputPath))
   }
 
   protected def astForNode(node: IASTNode): Ast = {

@@ -148,11 +148,19 @@ class AstCreationPass(
     }
   }
 
+  private def isBelowInputPath(path: Path, inputRoot: Path): Boolean = {
+    // ponytail: O(1) startsWith when paths share canonicalization; toRelativePath covers Windows 8.3 vs long names.
+    path.startsWith(inputRoot) ||
+    !Paths.get(SourceFiles.toRelativePath(path.toString, config.inputPath)).isAbsolute
+  }
+
   private def sourceFilesFromHeaders(headers: Iterable[String]): Array[String] = {
-    val root  = Paths.get(config.inputPath).toRealPath()
-    val files = headers.iterator
+    val inputRoot = Paths.get(config.inputPath).toRealPath()
+    val files     = headers.iterator
       .flatMap(file => Try(Paths.get(file).toRealPath()).toOption)
-      .filter(path => path.startsWith(root) && fileExtensions.exists(StringUtils.endsWithIgnoreCase(path.toString, _)))
+      .filter(path =>
+        isBelowInputPath(path, inputRoot) && fileExtensions.exists(StringUtils.endsWithIgnoreCase(path.toString, _))
+      )
       .map(_.toString)
       .toList
       .distinct
@@ -160,7 +168,7 @@ class AstCreationPass(
     SourceFiles
       .filterFiles(
         files,
-        root.toString,
+        inputRoot.toString,
         ignoredDefaultRegex = Option(C2Cpg.DefaultIgnoredFolders),
         ignoredFilesRegex = Option(config.ignoredFilesRegex),
         ignoredFilesPath = Option(config.ignoredFiles)
