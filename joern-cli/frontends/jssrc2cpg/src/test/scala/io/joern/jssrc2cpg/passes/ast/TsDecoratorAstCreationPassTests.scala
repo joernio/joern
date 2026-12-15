@@ -49,8 +49,8 @@ class TsDecoratorAstCreationPassTests extends JsSrc2CpgSuite(".ts") {
     "create annotations correctly for overload signatures and abstract methods" in {
       val cpg = code("""
         |abstract class Greeter {
-        |  @a()
         |  greet(x: number): string;
+        |  @a()
         |  greet(x: any): string {
         |    return "Hello";
         |  }
