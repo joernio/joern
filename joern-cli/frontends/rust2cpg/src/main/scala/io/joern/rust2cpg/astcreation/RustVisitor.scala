@@ -1273,8 +1273,12 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
     val mkTmpIdentAst  = () => identifierAst(ifExpr, tmpName, tmpName, typeFullName)
     val mkTmpAssignAst = (adjustments: Seq[Adjustment]) =>
       (tailExpr: Expr) => {
-        val rhsAst = lowerAdjustments(tailExpr, visitRhsExpr(tailExpr), adjustments)
-        callAst(assignmentNode(tailExpr, s"$tmpName = ${code(tailExpr)}"), Seq(mkTmpIdentAst(), rhsAst))
+        if (hasNeverType(tailExpr)) {
+          visitExpr(tailExpr)
+        } else {
+          val rhsAst = lowerAdjustments(tailExpr, visitRhsExpr(tailExpr), adjustments)
+          callAst(assignmentNode(tailExpr, s"$tmpName = ${code(tailExpr)}"), Seq(mkTmpIdentAst(), rhsAst))
+        }
       }
 
     val ifAst = visitIfExpr(ifExpr, mkTmpAssignAst)
@@ -1294,8 +1298,12 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
     val mkTmpIdentAst  = () => identifierAst(matchExpr, tmpName, tmpName, typeFullName)
     val mkTmpAssignAst = (adjustments: Seq[Adjustment]) =>
       (tailExpr: Expr) => {
-        val rhsAst = lowerAdjustments(tailExpr, visitRhsExpr(tailExpr), adjustments)
-        callAst(assignmentNode(tailExpr, s"$tmpName = ${code(tailExpr)}"), Seq(mkTmpIdentAst(), rhsAst))
+        if (hasNeverType(tailExpr)) {
+          visitExpr(tailExpr)
+        } else {
+          val rhsAst = lowerAdjustments(tailExpr, visitRhsExpr(tailExpr), adjustments)
+          callAst(assignmentNode(tailExpr, s"$tmpName = ${code(tailExpr)}"), Seq(mkTmpIdentAst(), rhsAst))
+        }
       }
 
     val matchBlockAst = visitMatchExpr(matchExpr, mkTmpAssignAst)
@@ -1303,6 +1311,10 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
       blockNode(matchExpr, code(matchExpr), typeFullName),
       tmpLocalAst :: matchBlockAst :: mkTmpIdentAst() :: Nil
     )
+  }
+
+  private def hasNeverType(expr: Expr): Boolean = {
+    typeFullNameForExpr(expr) == "!"
   }
 
   // `{ stmts; tail }` becomes:
