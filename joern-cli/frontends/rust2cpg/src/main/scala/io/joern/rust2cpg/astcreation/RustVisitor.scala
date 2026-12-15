@@ -7,7 +7,7 @@ import io.joern.rust2cpg.astcreation.ContextStack.{
   NamespaceContext,
   TypeDeclContext
 }
-import io.joern.rust2cpg.astcreation.RustFullNames.PathSep
+import io.joern.rust2cpg.astcreation.RustFullNames.{PathSep, ScalarTypes}
 import io.joern.rust2cpg.parser.RustNodeSyntax.*
 import io.joern.x2cpg.datastructures.Stack.*
 import io.joern.x2cpg.utils.AstPropertiesUtil.RootProperties
@@ -125,7 +125,7 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
     case matchExpr: MatchExpr           => visitMatchExpr(matchExpr, _ => visitExpr)
     case methodCallExpr: MethodCallExpr => visitMethodCallExpr(methodCallExpr)
     case x: OffsetOfExpr                => notHandledYet(x)
-    case expr: ParenExpr                => visitExpr(expr.expr)
+    case expr: ParenExpr                => dispatchVisitExpr(expr.expr)
     case pathExpr: PathExpr             => visitPathExpr(pathExpr)
     case prefixExpr: PrefixExpr         => visitPrefixExpr(prefixExpr)
     case rangeExpr: RangeExpr           => visitRangeExpr(rangeExpr)
@@ -1179,8 +1179,12 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
       case (Some(opName), Seq(lhs, rhs))                             =>
         val typeFullName = typeFullNameForExpr(binExpr)
         val callNode     = operatorCallNode(binExpr, code(binExpr), opName, Some(typeFullName))
-        val lhsAst       = visitExpr(lhs)
-        val rhsAst       = if (allAssignmentTypes.contains(opName)) visitRhsExpr(rhs) else visitExpr(rhs)
+        // TODO(rust_ast_gen): remove once built-in operators have no `&` adjustment on their operands.
+        //  With sysroot, they have the same adjustments as overloaded operators, hence why dispatchVisitExpr.
+        val bothBuiltin  = binExpr.expr.map(typeFullNameForExpr).forall(ScalarTypes.contains)
+        val visitOperand = if (bothBuiltin) dispatchVisitExpr else visitExpr
+        val lhsAst       = visitOperand(lhs)
+        val rhsAst       = if (allAssignmentTypes.contains(opName)) visitRhsExpr(rhs) else visitOperand(rhs)
         callAst(callNode, Seq(lhsAst, rhsAst))
       case _ => notHandledYet(binExpr)
     }
