@@ -366,4 +366,49 @@ class OperatorTestsWithSysroot extends Rust2CpgSuite(noSysRoot = false) {
       }
     }
   }
+
+  "comparison without adjustments" should {
+    val cpg = code("""
+        |fn main(x: f64) {
+        | x >= 2.5;
+        | (x) <= 3.0;
+        |}
+        |""".stripMargin)
+
+    "have correct arguments" in {
+      inside(cpg.call.nameExact(Operators.greaterEqualsThan).argument.sortBy(_.argumentIndex).l) {
+        case Identifier(name = "x", typeFullName = "f64") ::
+            Literal(code = "2.5", typeFullName = "f64") ::
+            Nil =>
+          succeed
+      }
+
+      inside(cpg.call.nameExact(Operators.lessEqualsThan).argument.sortBy(_.argumentIndex).l) {
+        case Identifier(name = "x", typeFullName = "f64") ::
+            Literal(code = "3.0", typeFullName = "f64") ::
+            Nil =>
+          succeed
+      }
+    }
+  }
+
+  "comparison with adjustments" should {
+    val cpg = code("""
+        |struct Foo;
+        |impl PartialEq<Foo> for i32 { fn eq(&self, other: &Foo) -> bool { true } }
+        |fn main(x: i32, y: Foo) {
+        | x == y;
+        |}
+        |""".stripMargin)
+
+    "have correct arguments" in {
+      // TODO(rust_ast_gen): add methodFullName to binExpr, so we can lower == as eq.
+      inside(cpg.call.nameExact(Operators.equals).argument.sortBy(_.argumentIndex).l) {
+        case Call(code = "&x", methodFullName = Operators.addressOf, typeFullName = "&i32") ::
+            Call(code = "&y", methodFullName = Operators.addressOf, typeFullName = "&rust2cpgtest::Foo") ::
+            Nil =>
+          succeed
+      }
+    }
+  }
 }

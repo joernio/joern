@@ -221,6 +221,27 @@ object RustFullNames {
     "core::ops::async_function::AsyncFnOnce" -> "async_call_once"
   )
 
+  val ScalarTypes: Set[String] = Set(
+    "bool",
+    "char",
+    "u8",
+    "i8",
+    "u16",
+    "i16",
+    "f16",
+    "u32",
+    "i32",
+    "f32",
+    "u64",
+    "i64",
+    "f64",
+    "u128",
+    "i128",
+    "f128",
+    "usize",
+    "isize",
+  )
+
   def shortName(fullName: String): String = {
     // A path e.g. `x::...::z<...>` or `z<...>` has shortname `z`, without generics.
     // Any other type shape has matching name/fullName.
