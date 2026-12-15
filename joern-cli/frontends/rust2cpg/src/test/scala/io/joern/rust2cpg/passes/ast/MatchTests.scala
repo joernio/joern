@@ -299,6 +299,34 @@ class MatchTests extends Rust2CpgSuite(noSysRoot = true) {
     }
   }
 
+  "match with return in let" should {
+    val cpg = code("""
+        |fn main(n: i32) {
+        | let x = match n { 0 => 1, _ => return };
+        |}
+        |""".stripMargin)
+
+    "have correct jump targets" in {
+      inside(cpg.controlStructure.controlStructureTypeExact(ControlStructureTypes.MATCH).whenTrue.astChildren.l) {
+        case (case1: JumpTarget) :: (block1: Block) :: (case2: JumpTarget) :: (block2: Block) :: Nil =>
+          case1.name shouldBe "case 0"
+          case1.code shouldBe "0"
+          block1.astChildren.isCall.code.l shouldBe List("<tmp>0 = 1")
+
+          case2.name shouldBe "case _"
+          case2.code shouldBe "_"
+          inside(block2.astChildren.l) { case (cast: Call) :: Nil =>
+            cast.methodFullName shouldBe Operators.cast
+            cast.code shouldBe "return as i32"
+            cast.typeFullName shouldBe "i32"
+            inside(cast.argument.sortBy(_.argumentIndex).l) {
+              case TypeRef(code = "i32", typeFullName = "i32") :: Return(code = "return") :: Nil => succeed
+            }
+          }
+      }
+    }
+  }
+
   "match in tail position" should {
     val cpg = code("""
         |fn main(n: i32) -> i32 {

@@ -364,6 +364,29 @@ class ControlStructureTests extends Rust2CpgSuite(noSysRoot = true) {
     }
   }
 
+  "if-else with return in let" should {
+    val cpg = code("""
+        |fn main(c: bool) {
+        | let x = if c { 1 } else { return };
+        |}
+        |""".stripMargin)
+
+    "have correct then-branch" in {
+      cpg.ifBlock.whenTrue.isBlock.astChildren.isCall.code.l shouldBe List("<tmp>0 = 1")
+    }
+
+    "have correct else-branch" in {
+      inside(cpg.ifBlock.whenFalse.isBlock.astChildren.l) { case (cast: Call) :: Nil =>
+        cast.methodFullName shouldBe Operators.cast
+        cast.code shouldBe "return as i32"
+        cast.typeFullName shouldBe "i32"
+        inside(cast.argument.sortBy(_.argumentIndex).l) {
+          case TypeRef(code = "i32", typeFullName = "i32") :: Return(code = "return") :: Nil => succeed
+        }
+      }
+    }
+  }
+
   "if-else in assignment" should {
     val cpg = code("""
         |fn main(c: bool) {
