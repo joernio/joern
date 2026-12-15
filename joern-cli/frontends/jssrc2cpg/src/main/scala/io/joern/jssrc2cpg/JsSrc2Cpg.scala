@@ -31,6 +31,7 @@ class JsSrc2Cpg extends X2CpgFrontend {
         val astCreationPass = new AstCreationPass(cpg, astGenResult, config, report)(config.schemaValidation)
         astCreationPass.createAndApply()
 
+        new FullNameUniquenessPass(cpg).createAndApply()
         JavaScriptTypeNodePass.withRegisteredTypes(astCreationPass.typesSeen(), cpg).createAndApply()
         new JavaScriptMetaDataPass(cpg, hash, config.inputPath).createAndApply()
         new DependenciesPass(cpg, config).createAndApply()

@@ -100,7 +100,7 @@ trait AstForFunctionsCreator(implicit withSchemaValidation: ValidationMode) { th
             EvaluationStrategies.BY_VALUE,
             typeFullName
           ).possibleTypes(possibleTypes)
-          additionalBlockStatements.addAll(arrayPattern.elements.iterator.map {
+          if (createLocals) additionalBlockStatements.addAll(arrayPattern.elements.iterator.map {
             case Some(element) =>
               element match {
                 case _: Identifier =>
@@ -162,7 +162,7 @@ trait AstForFunctionsCreator(implicit withSchemaValidation: ValidationMode) { th
           ).possibleTypes(possibleTypes)
           scope.addVariable(paramName, param, typeFullName, VariableScopeManager.ScopeType.MethodScope)
 
-          additionalBlockStatements.addAll(objectPattern.properties.iterator.map {
+          if (createLocals) additionalBlockStatements.addAll(objectPattern.properties.iterator.map {
             case property: ObjectProperty =>
               val elemName = property.key.code
 

@@ -22,6 +22,7 @@ object Defines {
   val Program: String           = ":program"
   val GlobalNamespace: String   = NamespaceTraversal.globalNamespaceName
   val OperatorsNew: String      = "<operator>.new" // TODO: place "<operator>.new" into the schema
+  val DuplicateSuffix: String   = "<duplicate>"
 
   // EJS <%= %> escaped output, modeled as a call for sink detection.
   // Same as the actual EJS compiler output:
