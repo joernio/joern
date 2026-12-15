@@ -99,7 +99,7 @@ object Frontend {
         .action((_, c) => c.withIncludePathsAutoDiscovery(true)),
       opt[Unit]("with-include-basename-fallback")
         .text("resolves missing includes by file name when no source-tree header matches the full include path")
-        .action((_, c) => c.withIncludeBasenameFallback(true)),
+        .action((_, config) => config.withIncludeBasenameFallback(true)),
       opt[Unit]("skip-function-bodies")
         .text("instructs the parser to skip function and method bodies.")
         .action((_, c) => c.withSkipFunctionBodies(true)),
