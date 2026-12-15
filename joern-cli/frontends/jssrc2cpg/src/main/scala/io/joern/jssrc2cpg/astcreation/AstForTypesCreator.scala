@@ -1668,7 +1668,7 @@ trait AstForTypesCreator(implicit withSchemaValidation: ValidationMode) { this: 
     methodAstParentStack.push(typeDeclNode_)
     dynamicInstanceTypeStack.push(typeFullName)
 
-    scope.pushNewMethodScope(typeFullName, typeName, typeDeclNode_, None)
+    scope.pushNewMethodScope(typeFullName, s"$typeName${Defines.InterfaceSuffix}", typeDeclNode_, None)
 
     val constructorNode = interfaceConstructor(typeName, tsInterface)
     diffGraph.addEdge(constructorNode, NewModifier().modifierType(ModifierTypes.CONSTRUCTOR), EdgeTypes.AST)

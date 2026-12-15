@@ -242,8 +242,8 @@ class TsClassesAstCreationPassTests extends JsSrc2CpgSuite(".ts") {
         |""".stripMargin)
       cpg.method.fullName.sorted.l shouldBe List(
         "Test0.ts::program",
-        s"Test0.ts::program:A:${io.joern.x2cpg.Defines.ConstructorMethodName}",
-        s"Test0.ts::program:B:${io.joern.x2cpg.Defines.ConstructorMethodName}"
+        s"Test0.ts::program:A<interface>:${io.joern.x2cpg.Defines.ConstructorMethodName}",
+        s"Test0.ts::program:B<interface>:${io.joern.x2cpg.Defines.ConstructorMethodName}"
       )
     }
 
@@ -267,7 +267,7 @@ class TsClassesAstCreationPassTests extends JsSrc2CpgSuite(".ts") {
         inside(cpg.typeDecl("Greeter").member.l) { case List(init, greeting, name, propName, foo, anon, toString) =>
           init.name shouldBe "<init>"
           init.typeFullName shouldBe "Test0.ts::program:Greeter<interface>"
-          init.dynamicTypeHintFullName shouldBe List("Test0.ts::program:Greeter:<init>")
+          init.dynamicTypeHintFullName shouldBe List("Test0.ts::program:Greeter<interface>:<init>")
           greeting.name shouldBe "greeting"
           greeting.code shouldBe "greeting: string;"
           name.name shouldBe "name"
@@ -277,18 +277,18 @@ class TsClassesAstCreationPassTests extends JsSrc2CpgSuite(".ts") {
           foo.name shouldBe "foo"
           foo.code shouldBe "\"foo\": string;"
           anon.name shouldBe "<lambda>0"
-          anon.dynamicTypeHintFullName shouldBe Seq("Test0.ts::program:Greeter:<lambda>0")
+          anon.dynamicTypeHintFullName shouldBe Seq("Test0.ts::program:Greeter<interface>:<lambda>0")
           anon.code shouldBe "(source: string, subString: string): boolean;"
           toString.name shouldBe "toString"
           toString.code shouldBe "toString(): string;"
         }
         inside(cpg.typeDecl("Greeter").method.l) { case List(constructor, anon, toString) =>
           constructor.name shouldBe io.joern.x2cpg.Defines.ConstructorMethodName
-          constructor.fullName shouldBe s"Test0.ts::program:Greeter:${io.joern.x2cpg.Defines.ConstructorMethodName}"
+          constructor.fullName shouldBe s"Test0.ts::program:Greeter<interface>:${io.joern.x2cpg.Defines.ConstructorMethodName}"
           constructor.code shouldBe "new: Greeter"
           greeter.method.isConstructor.head shouldBe constructor
           anon.name shouldBe "<lambda>0"
-          anon.fullName shouldBe "Test0.ts::program:Greeter:<lambda>0"
+          anon.fullName shouldBe "Test0.ts::program:Greeter<interface>:<lambda>0"
           anon.code shouldBe "(source: string, subString: string): boolean;"
           anon.parameter.name.l shouldBe List("this", "source", "subString")
           anon.parameter.code.l shouldBe List("this", "source: string", "subString: string")
@@ -311,7 +311,7 @@ class TsClassesAstCreationPassTests extends JsSrc2CpgSuite(".ts") {
         greeter.file.name.head shouldBe "Test0.ts"
         inside(cpg.typeDecl("Greeter").method.l) { case List(constructor) =>
           constructor.name shouldBe io.joern.x2cpg.Defines.ConstructorMethodName
-          constructor.fullName shouldBe s"Test0.ts::program:Greeter:${io.joern.x2cpg.Defines.ConstructorMethodName}"
+          constructor.fullName shouldBe s"Test0.ts::program:Greeter<interface>:${io.joern.x2cpg.Defines.ConstructorMethodName}"
           constructor.code shouldBe "new (param: string) : Greeter"
           constructor.parameter.name.l shouldBe List("this", "param")
           constructor.parameter.code.l shouldBe List("this", "param: string")

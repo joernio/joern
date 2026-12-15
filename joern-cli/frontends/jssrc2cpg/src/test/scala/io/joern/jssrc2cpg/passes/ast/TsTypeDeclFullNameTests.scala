@@ -120,6 +120,63 @@ class TsTypeDeclFullNameTests extends JsSrc2CpgSuite(".ts") {
     }
   }
 
+  "METHOD full names of interface members" should {
+
+    "not collide with the members of a class of the same name declared after the interface" in {
+      val cpg = code("""
+          |interface A {
+          |  foo(a: string): void;
+          |}
+          |class A {
+          |  foo(a: any) {}
+          |}
+          |""".stripMargin)
+      cpg.method.nameExact("foo").fullName.sorted.l shouldBe List(
+        "Test0.ts::program:A:foo",
+        "Test0.ts::program:A<interface>:foo"
+      )
+      cpg.method.fullNameExact("Test0.ts::program:A<interface>:foo").lineNumber.l shouldBe List(3)
+      cpg.method.fullNameExact("Test0.ts::program:A:foo").lineNumber.l shouldBe List(6)
+    }
+
+    "not collide with the members of a class of the same name declared before the interface" in {
+      val cpg = code("""
+          |class A {
+          |  foo(a: any) {}
+          |}
+          |interface A {
+          |  foo(a: string): void;
+          |}
+          |""".stripMargin)
+      cpg.method.fullNameExact("Test0.ts::program:A:foo").lineNumber.l shouldBe List(3)
+      cpg.method.fullNameExact("Test0.ts::program:A<interface>:foo").lineNumber.l shouldBe List(6)
+    }
+
+    "not collide with the constructor of a class of the same name" in {
+      val cpg = code("""
+          |interface A {}
+          |class A {}
+          |""".stripMargin)
+      cpg.method.nameExact("<init>").fullName.sorted.l shouldBe List(
+        "Test0.ts::program:A:<init>",
+        "Test0.ts::program:A<interface>:<init>"
+      )
+    }
+
+    "stay in the namespace of their interface for merged interfaces" in {
+      val cpg = code("""
+          |interface Window {
+          |  foo(a: string): void;
+          |}
+          |interface Window {
+          |  bar(a: string): void;
+          |}
+          |""".stripMargin)
+      cpg.method.nameExact("foo").fullName.l shouldBe List("Test0.ts::program:Window<interface>:foo")
+      cpg.method.nameExact("bar").fullName.l shouldBe List("Test0.ts::program:Window<interface>:bar")
+    }
+  }
+
   "Overload signatures with destructured parameters" should {
 
     "not leave identifiers without an AST parent behind" in {

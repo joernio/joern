@@ -137,7 +137,10 @@ class TsOverloadSignaturesTests extends JsSrc2CpgSuite(".ts") {
           |  bar(a: number): void;
           |}
           |""".stripMargin)
-      cpg.method.name("bar.*").fullName.l.sorted shouldBe List("Test0.ts::program:I:bar", "Test0.ts::program:I:bar1")
+      cpg.method.name("bar.*").fullName.l.sorted shouldBe List(
+        "Test0.ts::program:I<interface>:bar",
+        "Test0.ts::program:I<interface>:bar1"
+      )
     }
   }
 }
