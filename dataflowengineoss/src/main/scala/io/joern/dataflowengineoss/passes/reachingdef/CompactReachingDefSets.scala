@@ -115,14 +115,14 @@ private[reachingdef] object CompactReachingDefSets {
 
     // The flow graph numbers its reachable nodes 0 to `reachedCount` - 1 in this order, the others after them.
     // `gen` and the kill masks of each node, as the problem numbers definitions.
-    val genSets  = Array.tabulate(nodeCount)(number => transfer.gen(flowGraph.numberToNode(number)))
+    val genSets  = Array.tabulate(nodeCount)(number => transfer.genDefinitions(flowGraph.numberToNode(number)))
     val killSets = Array.tabulate(nodeCount)(number => transfer.killMasks(flowGraph.numberToNode(number)))
 
     // Every `in` and `out` set holds only definitions some node generates, so a killed definition that no node
     // generates has no position and is dropped from the kill masks.
     val definitions = {
       val all = mutable.BitSet()
-      genSets.foreach(all |= _)
+      genSets.foreach(all ++= _)
       all.toArray
     }
     val positionOf = Array.fill(nodeCount)(-1)
@@ -494,11 +494,11 @@ private[reachingdef] final class SolvedIn(val views: Map[CfgNode, Set[Definition
   */
 private[reachingdef] final class SolvedOut(in: SolvedIn, problem: DataFlowProblem[CfgNode, mutable.BitSet])
     extends SolvedSets {
-  private val gen = problem.transferFunction.asInstanceOf[ReachingDefTransferFunction].gen
+  private val gen = problem.transferFunction.asInstanceOf[ReachingDefTransferFunction].genDefinitions
   override val keySet: scala.collection.immutable.Set[CfgNode] = gen.keySet ++ in.keySet
   override def get(node: CfgNode): Option[mutable.BitSet]      =
     if (in.contains(node)) Some(problem.transferFunction(node, in(node)))
-    else gen.get(node).map(_.clone())
+    else gen.get(node).map(mutable.BitSet.fromSpecific)
   override def iterator: Iterator[(CfgNode, mutable.BitSet)] = keySet.iterator.map(node => node -> get(node).get)
   override def keysIterator: Iterator[CfgNode]               = keySet.iterator
   override def contains(node: CfgNode): Boolean              = keySet.contains(node)

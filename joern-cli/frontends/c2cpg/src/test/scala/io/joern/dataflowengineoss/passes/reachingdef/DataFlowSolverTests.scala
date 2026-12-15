@@ -44,4 +44,41 @@ class DataFlowSolverTests extends DataFlowCodeToCpgSuite {
       }
     }
   }
+
+  "a transfer function whose initGen is overridden" should {
+
+    /** The override leaves `h(x)` without definitions, so `h(x)` neither generates nor kills one, and the definition of
+      * `x` at `g(x)` passes through it.
+      */
+    val cpg = code("void f(int x) { g(x); h(x); }")
+
+    def transferWithoutGenAt(method: Method, call: Call): (ReachingDefFlowGraph, ReachingDefTransferFunction) = {
+      val flowGraph = new ReachingDefFlowGraph(method)
+      val transfer  = new OptimizedReachingDefTransferFunction(flowGraph) {
+        override def initGen(method: Method): Map[CfgNode, mutable.BitSet] =
+          super.initGen(method).updated(call, mutable.BitSet.empty)
+      }
+      (flowGraph, transfer)
+    }
+
+    "kill nothing where its gen is empty" in {
+      inside((cpg.call.nameExact("g").l, cpg.call.nameExact("h").l)) { case (List(g), List(h)) =>
+        val (flowGraph, transfer) = transferWithoutGenAt(g.method, h)
+        val incoming              = mutable.BitSet(flowGraph.nodeToNumber(g.argument.head))
+        transfer.gen(g) should contain(incoming.head)
+        transfer.gen(h) shouldBe empty
+        transfer.kill(h) shouldBe empty
+        transfer(h, incoming) shouldBe incoming
+      }
+    }
+
+    "let the definition at g(x) reach past h(x) in the solution" in {
+      inside((cpg.call.nameExact("g").l, cpg.call.nameExact("h").l)) { case (List(g), List(h)) =>
+        val (flowGraph, transfer) = transferWithoutGenAt(g.method, h)
+        val problem               = ReachingDefProblem.create(flowGraph, transfer)
+        val solution              = new DataFlowSolver().calculateMopSolutionForwards(problem)
+        solution.out(h) should contain(flowGraph.nodeToNumber(g.argument.head))
+      }
+    }
+  }
 }
