@@ -6,8 +6,11 @@ import io.joern.php2cpg.parser.{Domain, PhpParser}
 import io.joern.php2cpg.passes.SymbolSummaryPass.{PhpNamespace, SymbolSummary}
 import io.joern.x2cpg.passes.frontend.MetaDataPass
 import io.joern.x2cpg.report.ProblemSink
+import io.shiftleft.codepropertygraph.generated.ModifierTypes
 import io.shiftleft.codepropertygraph.generated.Cpg
 import io.shiftleft.passes.ForkJoinParallelCpgPass
+
+import java.util.Locale
 import scala.jdk.CollectionConverters.*
 
 /** Gathers all the symbols from namespaces, types, and methods one can import from each PHP script and namespace. Class
@@ -84,8 +87,7 @@ class SymbolSummaryPass(
     classLike.name match {
       case None           => Nil
       case Some(nameExpr) =>
-        val classFullName = nameExpr.fullName(stack)
-        PhpClass(classFullName) :: Nil // children are ignored, as they cannot be imported directly
+        PhpClass.fromDeclaration(nameExpr.fullName(stack), classLike) :: Nil
     }
 
 }
@@ -135,6 +137,19 @@ object SymbolSummaryPass {
 
   case class PhpFunction(name: String) extends SymbolSummary
 
-  case class PhpClass(name: String) extends SymbolSummary
+  case class PhpClass(
+    name: String,
+    methodStaticness: Map[String, Boolean] = Map.empty,
+    parentClassName: Option[String] = None
+  ) extends SymbolSummary
+
+  object PhpClass {
+    def fromDeclaration(fullName: String, declaration: PhpClassLikeStmt): PhpClass = {
+      val methodStaticness = declaration.stmts.collect { case method: PhpMethodDecl =>
+        method.name.name.toLowerCase(Locale.ROOT) -> method.modifiers.contains(ModifierTypes.STATIC)
+      }.toMap
+      PhpClass(fullName, methodStaticness, declaration.extendsNames.headOption.map(_.name))
+    }
+  }
 
 }

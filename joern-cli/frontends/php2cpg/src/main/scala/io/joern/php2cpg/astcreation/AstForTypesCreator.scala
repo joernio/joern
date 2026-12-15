@@ -3,6 +3,7 @@ package io.joern.php2cpg.astcreation
 import io.joern.php2cpg.astcreation.AstCreator.{NameConstants, TypeConstants}
 import io.joern.php2cpg.parser.Domain
 import io.joern.php2cpg.parser.Domain.*
+import io.joern.php2cpg.passes.SymbolSummaryPass.PhpClass
 import io.joern.php2cpg.utils.TypeScope
 import io.joern.x2cpg.{Ast, Defines, ValidationMode}
 import io.shiftleft.codepropertygraph.generated.nodes.{
@@ -97,7 +98,7 @@ trait AstForTypesCreator(implicit withSchemaValidation: ValidationMode) { this: 
 
     scope.surroundingAstLabel.foreach(typeDeclTemp.astParentType(_))
     scope.surroundingScopeFullName.foreach(typeDeclTemp.astParentFullName(_))
-    scope.pushNewScope(TypeScope(typeDeclTemp, classFullName, stmt.extendsNames.headOption.map(_.name)))
+    scope.pushNewScope(TypeScope(typeDeclTemp, classFullName, Some(PhpClass.fromDeclaration(classFullName, stmt))))
 
     val bodyStmts      = astsForClassLikeBody(stmt, dynamicStmts, stmt.hasConstructor, Option(typeDeclTemp))
     val modifiers      = stmt.modifiers.map(modifierNode(stmt, _)).map(Ast(_))
@@ -234,7 +235,7 @@ trait AstForTypesCreator(implicit withSchemaValidation: ValidationMode) { this: 
 
     val createDefaultConstructor = stmt.hasConstructor
 
-    scope.pushNewScope(TypeScope(typeDecl, fullName, stmt.extendsNames.headOption.map(_.name)))
+    scope.pushNewScope(TypeScope(typeDecl, fullName, Some(PhpClass.fromDeclaration(fullName, stmt))))
 
     val bodyStmts = astsForClassLikeBody(stmt, staticStmts ++ dynamicStmts, createDefaultConstructor, Option(typeDecl))
     val modifiers = stmt.modifiers.map(modifierNode(stmt, _)).map(Ast(_))
