@@ -43,7 +43,11 @@ trait AstForTypesCreator(implicit withSchemaValidation: ValidationMode) { this: 
   protected def astForTypeAlias(
     alias: DeclareTypeAlias | TypeAlias | TSTypeAliasDeclaration | ObjectPattern | TSTypeLiteral
   ): Ast = {
-    val (aliasName, aliasFullName) = calcTypeNameAndFullName(alias)
+    val suffix = alias match {
+      case _: (DeclareTypeAlias | TypeAlias | TSTypeAliasDeclaration) => Defines.TypeAliasSuffix
+      case _                                                          => ""
+    }
+    val (aliasName, aliasFullName) = calcTypeOnlyNameAndFullName(alias, suffix)
     registerType(aliasFullName)
 
     val nameNode: BabelNode = alias match {
@@ -64,7 +68,7 @@ trait AstForTypesCreator(implicit withSchemaValidation: ValidationMode) { this: 
     seenAliasTypes.update(aliasTypeDeclNode.name, aliasTypeDeclNode)
 
     if (!Defines.JsTypes.contains(name) && !seenAliasTypes.contains(name)) {
-      val (typeName, typeFullName) = calcTypeNameAndFullName(alias, Option(name))
+      val (typeName, typeFullName) = calcTypeOnlyNameAndFullName(alias, suffix, Option(name))
       registerType(typeFullName)
 
       val typeDeclNode_ = typeDeclNode(
@@ -1613,7 +1617,7 @@ trait AstForTypesCreator(implicit withSchemaValidation: ValidationMode) { this: 
   }
 
   protected def astForInterface(tsInterface: TSInterfaceDeclaration): Ast = {
-    val (typeName, typeFullName) = calcTypeNameAndFullName(tsInterface)
+    val (typeName, typeFullName) = calcTypeOnlyNameAndFullName(tsInterface, Defines.InterfaceSuffix)
     registerType(typeFullName)
 
     val astParentType     = methodAstParentStack.head.label

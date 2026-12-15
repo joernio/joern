@@ -22,7 +22,11 @@ object Defines {
   val Program: String           = ":program"
   val GlobalNamespace: String   = NamespaceTraversal.globalNamespaceName
   val OperatorsNew: String      = "<operator>.new" // TODO: place "<operator>.new" into the schema
-  val DuplicateSuffix: String   = "<duplicate>"
+
+  // Types that only exist for the type checker live in their own namespace and never collide with the function, class
+  // or enum of the same name.
+  val InterfaceSuffix: String = "<interface>"
+  val TypeAliasSuffix: String = "<type>"
 
   // EJS <%= %> escaped output, modeled as a call for sink detection.
   // Same as the actual EJS compiler output:

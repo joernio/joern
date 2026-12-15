@@ -191,11 +191,11 @@ class TSTypesTests extends JsSrc2CpgSuite {
       |""".stripMargin,
       "Test0.ts"
     ).withConfig(Config().withTsTypes(true))
-    inside(cpg.typeDecl.fullNameExact("Test0.ts::program:ObjectFoo").l) { case List(objFoo) =>
-      objFoo.aliasTypeFullName shouldBe Option("Test0.ts::program:Alias")
+    inside(cpg.typeDecl.fullNameExact("Test0.ts::program:ObjectFoo<type>").l) { case List(objFoo) =>
+      objFoo.aliasTypeFullName shouldBe Option("Test0.ts::program:Alias<type>")
       objFoo.code shouldBe "type ObjectFoo = {\n  property: string,\n  method(): number,\n}"
     }
-    inside(cpg.typeDecl.fullNameExact("Test0.ts::program:Alias").l) { case List(alias) =>
+    inside(cpg.typeDecl.fullNameExact("Test0.ts::program:Alias<type>").l) { case List(alias) =>
       alias.code shouldBe "type Alias = ObjectFoo"
       alias.aliasTypeFullName shouldBe empty
     }
@@ -210,10 +210,10 @@ class TSTypesTests extends JsSrc2CpgSuite {
       "Test0.ts"
     ).withConfig(Config().withTsTypes(true))
     inside(cpg.typeDecl.fullNameExact("Test0.ts::program:Foo").l) { case List(foo) =>
-      foo.aliasTypeFullName shouldBe Option("Test0.ts::program:Alias")
+      foo.aliasTypeFullName shouldBe Option("Test0.ts::program:Alias<type>")
       foo.code shouldBe "class Foo"
     }
-    inside(cpg.typeDecl.fullNameExact("Test0.ts::program:Alias").l) { case List(alias) =>
+    inside(cpg.typeDecl.fullNameExact("Test0.ts::program:Alias<type>").l) { case List(alias) =>
       alias.code shouldBe "type Alias = Foo"
       alias.aliasTypeFullName shouldBe empty
     }
@@ -230,11 +230,11 @@ class TSTypesTests extends JsSrc2CpgSuite {
       |""".stripMargin,
       "Test0.ts"
     ).withConfig(Config().withTsTypes(true))
-    inside(cpg.typeDecl.fullNameExact("Test0.ts::program:ObjectFoo").l) { case List(objFoo) =>
-      objFoo.aliasTypeFullName shouldBe Option("Test0.ts::program:Alias")
+    inside(cpg.typeDecl.fullNameExact("Test0.ts::program:ObjectFoo<type>").l) { case List(objFoo) =>
+      objFoo.aliasTypeFullName shouldBe Option("Test0.ts::program:Alias<type>")
       objFoo.code shouldBe "type ObjectFoo = {\n  property: string,\n  method(): number,\n}"
     }
-    inside(cpg.typeDecl.fullNameExact("Test0.ts::program:Alias").l) { case List(alias) =>
+    inside(cpg.typeDecl.fullNameExact("Test0.ts::program:Alias<type>").l) { case List(alias) =>
       alias.code shouldBe "type Alias = ObjectFoo"
       alias.aliasTypeFullName shouldBe empty
     }
@@ -249,10 +249,10 @@ class TSTypesTests extends JsSrc2CpgSuite {
       "Test0.ts"
     ).withConfig(Config().withTsTypes(true))
     inside(cpg.typeDecl.fullNameExact("Test0.ts::program:Foo").l) { case List(foo) =>
-      foo.aliasTypeFullName shouldBe Option("Test0.ts::program:Alias")
+      foo.aliasTypeFullName shouldBe Option("Test0.ts::program:Alias<type>")
       foo.code shouldBe "class Foo"
     }
-    inside(cpg.typeDecl.fullNameExact("Test0.ts::program:Alias").l) { case List(alias) =>
+    inside(cpg.typeDecl.fullNameExact("Test0.ts::program:Alias<type>").l) { case List(alias) =>
       alias.code shouldBe "type Alias = Foo"
       alias.aliasTypeFullName shouldBe empty
     }
@@ -268,7 +268,7 @@ class TSTypesTests extends JsSrc2CpgSuite {
     cpg.typeDecl("string").l shouldBe empty
     cpg.typ.fullName(Defines.String).size shouldBe 1
     inside(cpg.typeDecl("Alias").l) { case List(alias) =>
-      alias.fullName shouldBe "Test0.ts::program:Alias"
+      alias.fullName shouldBe "Test0.ts::program:Alias<type>"
       alias.code shouldBe "type Alias = string"
       alias.aliasTypeFullName shouldBe empty
     }

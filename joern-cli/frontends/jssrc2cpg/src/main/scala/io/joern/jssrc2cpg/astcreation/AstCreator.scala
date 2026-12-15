@@ -56,6 +56,7 @@ class AstCreator(val config: Config, val usedTypes: mutable.HashSet[String], val
   protected val usedVariableNames             = mutable.HashMap.empty[String, Int]
   protected val seenAliasTypes                = mutable.HashMap.empty[String, NewTypeDecl]
   protected val functionFullNames             = mutable.HashSet.empty[String]
+  protected val typeOnlyFullNames             = mutable.HashSet.empty[String]
 
   /** The TYPE_DECL created for each function, keyed by the function's full name. Only used for lookups. */
   protected val functionTypeDecls = mutable.HashMap.empty[String, NewTypeDecl]

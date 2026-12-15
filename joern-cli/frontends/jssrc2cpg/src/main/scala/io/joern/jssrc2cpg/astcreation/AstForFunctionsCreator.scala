@@ -100,38 +100,41 @@ trait AstForFunctionsCreator(implicit withSchemaValidation: ValidationMode) { th
             EvaluationStrategies.BY_VALUE,
             typeFullName
           ).possibleTypes(possibleTypes)
-          if (createLocals) additionalBlockStatements.addAll(arrayPattern.elements.iterator.map {
-            case Some(element) =>
-              element match {
-                case _: Identifier =>
-                  val elemName       = stripQuotes(element.code)
-                  val tpe            = typeFor(element)
-                  val typeFullName   = if (Defines.isBuiltinType(tpe)) tpe else Defines.Any
-                  val possibleTypes  = Seq(tpe)
-                  val localParamNode = identifierNode(element, elemName).possibleTypes(possibleTypes)
-                  val localTmpNode   = localNode(element, elemName, elemName, typeFullName)
-                    .order(0)
-                    .possibleTypes(possibleTypes)
-                  diffGraph.addEdge(localAstParentStack.head, localTmpNode, EdgeTypes.AST)
-                  scope.addVariable(elemName, localTmpNode, Defines.Any, VariableScopeManager.ScopeType.MethodScope)
+          if (createLocals) {
+            additionalBlockStatements.addAll(arrayPattern.elements.iterator.map {
+              case Some(element) =>
+                element match {
+                  case _: Identifier =>
+                    val elemName       = stripQuotes(element.code)
+                    val tpe            = typeFor(element)
+                    val typeFullName   = if (Defines.isBuiltinType(tpe)) tpe else Defines.Any
+                    val possibleTypes  = Seq(tpe)
+                    val localParamNode = identifierNode(element, elemName).possibleTypes(possibleTypes)
+                    val localTmpNode   = localNode(element, elemName, elemName, typeFullName)
+                      .order(0)
+                      .possibleTypes(possibleTypes)
+                    diffGraph.addEdge(localAstParentStack.head, localTmpNode, EdgeTypes.AST)
+                    scope.addVariable(elemName, localTmpNode, Defines.Any, VariableScopeManager.ScopeType.MethodScope)
 
-                  val paramNode = identifierNode(element, paramName)
-                  scope.addVariableReference(paramName, paramNode, Defines.Any, EvaluationStrategies.BY_REFERENCE)
+                    val paramNode = identifierNode(element, paramName)
+                    scope.addVariableReference(paramName, paramNode, Defines.Any, EvaluationStrategies.BY_REFERENCE)
 
-                  val keyNode   = fieldIdentifierNode(element, elemName, elemName)
-                  val accessAst = createFieldAccessCallAst(paramNode, keyNode, element.lineNumber, element.columnNumber)
-                  createAssignmentCallAst(
-                    Ast(localParamNode),
-                    accessAst,
-                    s"$elemName = ${codeOf(accessAst.nodes.head)}",
-                    element.lineNumber,
-                    element.columnNumber
-                  )
-                case rest: RestElement => handleRestInParameters(rest, arrayPattern, paramName)
-                case _                 => astForNodeWithFunctionReference(element)
-              }
-            case None => Ast()
-          })
+                    val keyNode   = fieldIdentifierNode(element, elemName, elemName)
+                    val accessAst =
+                      createFieldAccessCallAst(paramNode, keyNode, element.lineNumber, element.columnNumber)
+                    createAssignmentCallAst(
+                      Ast(localParamNode),
+                      accessAst,
+                      s"$elemName = ${codeOf(accessAst.nodes.head)}",
+                      element.lineNumber,
+                      element.columnNumber
+                    )
+                  case rest: RestElement => handleRestInParameters(rest, arrayPattern, paramName)
+                  case _                 => astForNodeWithFunctionReference(element)
+                }
+              case None => Ast()
+            })
+          }
           param
         case objectPattern: ObjectPattern =>
           val paramName = generateUnusedVariableName(usedVariableNames, s"param$index")
@@ -162,41 +165,43 @@ trait AstForFunctionsCreator(implicit withSchemaValidation: ValidationMode) { th
           ).possibleTypes(possibleTypes)
           scope.addVariable(paramName, param, typeFullName, VariableScopeManager.ScopeType.MethodScope)
 
-          if (createLocals) additionalBlockStatements.addAll(objectPattern.properties.iterator.map {
-            case property: ObjectProperty =>
-              val elemName = property.key.code
+          if (createLocals) {
+            additionalBlockStatements.addAll(objectPattern.properties.iterator.map {
+              case property: ObjectProperty =>
+                val elemName = property.key.code
 
-              val tpe           = typeFor(property)
-              val typeFullName  = if (Defines.isBuiltinType(tpe)) tpe else Defines.Any
-              val possibleTypes = Seq(tpe)
+                val tpe           = typeFor(property)
+                val typeFullName  = if (Defines.isBuiltinType(tpe)) tpe else Defines.Any
+                val possibleTypes = Seq(tpe)
 
-              val localParamNode =
-                identifierNode(property, elemName).typeFullName(typeFullName).possibleTypes(possibleTypes)
-              val localTmpNode =
-                localNode(property, elemName, elemName, typeFullName).order(0).possibleTypes(possibleTypes)
-              diffGraph.addEdge(localAstParentStack.head, localTmpNode, EdgeTypes.AST)
-              scope.addVariable(elemName, localTmpNode, typeFullName, VariableScopeManager.ScopeType.MethodScope)
+                val localParamNode =
+                  identifierNode(property, elemName).typeFullName(typeFullName).possibleTypes(possibleTypes)
+                val localTmpNode =
+                  localNode(property, elemName, elemName, typeFullName).order(0).possibleTypes(possibleTypes)
+                diffGraph.addEdge(localAstParentStack.head, localTmpNode, EdgeTypes.AST)
+                scope.addVariable(elemName, localTmpNode, typeFullName, VariableScopeManager.ScopeType.MethodScope)
 
-              val paramNode = identifierNode(property, paramName)
-              scope.addVariableReference(paramName, paramNode, typeFullName, EvaluationStrategies.BY_REFERENCE)
+                val paramNode = identifierNode(property, paramName)
+                scope.addVariableReference(paramName, paramNode, typeFullName, EvaluationStrategies.BY_REFERENCE)
 
-              val keyNode   = fieldIdentifierNode(property, elemName, elemName)
-              val accessAst =
-                createFieldAccessCallAst(paramNode, keyNode, property.lineNumber, property.columnNumber)
-              val assignmentCallAst = createAssignmentCallAst(
-                Ast(localParamNode),
-                accessAst,
-                s"$elemName = ${codeOf(accessAst.nodes.head)}",
-                property.lineNumber,
-                property.columnNumber
-              )
-              // Handle identifiers referring to locals created by destructured parameters
-              assignmentCallAst.nodes
-                .collect { case i: NewIdentifier if localTmpNode.name == i.name => i }
-                .map { i => assignmentCallAst.withRefEdge(i, localTmpNode) }
-                .reduce(_ `merge` _)
-            case rest: RestElement => handleRestInParameters(rest, objectPattern, paramName)
-          })
+                val keyNode   = fieldIdentifierNode(property, elemName, elemName)
+                val accessAst =
+                  createFieldAccessCallAst(paramNode, keyNode, property.lineNumber, property.columnNumber)
+                val assignmentCallAst = createAssignmentCallAst(
+                  Ast(localParamNode),
+                  accessAst,
+                  s"$elemName = ${codeOf(accessAst.nodes.head)}",
+                  property.lineNumber,
+                  property.columnNumber
+                )
+                // Handle identifiers referring to locals created by destructured parameters
+                assignmentCallAst.nodes
+                  .collect { case i: NewIdentifier if localTmpNode.name == i.name => i }
+                  .map { i => assignmentCallAst.withRefEdge(i, localTmpNode) }
+                  .reduce(_ `merge` _)
+              case rest: RestElement => handleRestInParameters(rest, objectPattern, paramName)
+            })
+          }
           param
         case ident: Identifier =>
           // Handle types declared as `credentials: { username: string; password: string; }`

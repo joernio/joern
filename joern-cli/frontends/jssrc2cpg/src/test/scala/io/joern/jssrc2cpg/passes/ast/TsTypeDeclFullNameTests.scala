@@ -9,27 +9,27 @@ import java.util.regex.Pattern as Regex
 class TsTypeDeclFullNameTests extends JsSrc2CpgSuite(".ts") {
 
   private def fileTypeDeclFullNames(cpg: Cpg, name: String): List[String] =
-    cpg.typeDecl.fullName.filter(_.matches(s"Test0\\.ts::program:${Regex.quote(name)}(<duplicate>\\d+)?")).l.sorted
+    cpg.typeDecl.fullName
+      .filter(_.matches(s"Test0\\.ts::program:${Regex.quote(name)}(<interface>|<type>)?\\d*"))
+      .l
+      .sorted
 
   "TYPE_DECL full names of TS types that share their name with a value" should {
 
-    "stay unique for an interface declared before a function of the same name" in {
+    "be unique for an interface declared before a function of the same name" in {
       val cpg = code("""
           |interface Props {
           |  name: string;
           |}
           |function Props(props: Props) {}
           |""".stripMargin)
-      fileTypeDeclFullNames(cpg, "Props") shouldBe List(
-        "Test0.ts::program:Props",
-        "Test0.ts::program:Props<duplicate>0"
-      )
+      fileTypeDeclFullNames(cpg, "Props") shouldBe List("Test0.ts::program:Props", "Test0.ts::program:Props<interface>")
       cpg.typeDecl.fullNameExact("Test0.ts::program:Props").code.l shouldBe List("Props")
-      cpg.typeDecl.fullNameExact("Test0.ts::program:Props<duplicate>0").code.l shouldBe List("interface Props")
+      cpg.typeDecl.fullNameExact("Test0.ts::program:Props<interface>").code.l shouldBe List("interface Props")
       cpg.method.nameExact("Props").fullName.l shouldBe List("Test0.ts::program:Props")
     }
 
-    "stay unique for an interface declared after a function of the same name" in {
+    "be unique for an interface declared after a function of the same name" in {
       val cpg = code("""
           |function Props(props: Props) {}
           |interface Props {
@@ -37,82 +37,85 @@ class TsTypeDeclFullNameTests extends JsSrc2CpgSuite(".ts") {
           |}
           |""".stripMargin)
       cpg.typeDecl.fullNameExact("Test0.ts::program:Props").code.l shouldBe List("Props")
-      cpg.typeDecl.fullNameExact("Test0.ts::program:Props<duplicate>0").code.l shouldBe List("interface Props")
+      cpg.typeDecl.fullNameExact("Test0.ts::program:Props<interface>").code.l shouldBe List("interface Props")
       cpg.method.nameExact("Props").fullName.l shouldBe List("Test0.ts::program:Props")
     }
 
-    "stay unique for a type alias and a function of the same name" in {
+    "be unique for a type alias and a function of the same name" in {
       val cpg = code("""
           |type Value = { value: string };
           |function Value({ value }: Value) {}
           |""".stripMargin)
       cpg.typeDecl.fullNameExact("Test0.ts::program:Value").code.l shouldBe List("Value")
-      fileTypeDeclFullNames(cpg, "Value") shouldBe List(
-        "Test0.ts::program:Value",
-        "Test0.ts::program:Value<duplicate>0"
+      cpg.typeDecl.fullNameExact("Test0.ts::program:Value<type>").code.l shouldBe List(
+        "type Value = { value: string };"
       )
       cpg.method.nameExact("Value").fullName.l shouldBe List("Test0.ts::program:Value")
     }
 
-    "stay unique for a class and an interface of the same name in either order" in {
+    "be unique for a class and an interface of the same name in either order" in {
       val interfaceFirst = code("""
           |interface Foo { a: string }
           |class Foo { b: string }
           |""".stripMargin)
       interfaceFirst.typeDecl.fullNameExact("Test0.ts::program:Foo").code.l shouldBe List("class Foo")
-      interfaceFirst.typeDecl.fullNameExact("Test0.ts::program:Foo<duplicate>0").code.l shouldBe List("interface Foo")
+      interfaceFirst.typeDecl.fullNameExact("Test0.ts::program:Foo<interface>").code.l shouldBe List("interface Foo")
 
       val classFirst = code("""
           |class Foo { b: string }
           |interface Foo { a: string }
           |""".stripMargin)
       classFirst.typeDecl.fullNameExact("Test0.ts::program:Foo").code.l shouldBe List("class Foo")
-      classFirst.typeDecl.fullNameExact("Test0.ts::program:Foo<duplicate>0").code.l shouldBe List("interface Foo")
+      classFirst.typeDecl.fullNameExact("Test0.ts::program:Foo<interface>").code.l shouldBe List("interface Foo")
     }
 
-    "stay unique for an enum and an interface of the same name" in {
+    "be unique for an enum and an interface of the same name" in {
       val cpg = code("""
           |interface Level { a: string }
           |enum Level { Low, High }
           |""".stripMargin)
       cpg.typeDecl.fullNameExact("Test0.ts::program:Level").code.l shouldBe List("enum Level")
-      cpg.typeDecl.fullNameExact("Test0.ts::program:Level<duplicate>0").code.l shouldBe List("interface Level")
+      cpg.typeDecl.fullNameExact("Test0.ts::program:Level<interface>").code.l shouldBe List("interface Level")
     }
 
-    "stay unique for merged interfaces" in {
+    "be unique for merged interfaces" in {
       val cpg = code("""
           |interface Window { a: string }
           |interface Window { b: string }
           |""".stripMargin)
       fileTypeDeclFullNames(cpg, "Window") shouldBe List(
-        "Test0.ts::program:Window",
-        "Test0.ts::program:Window<duplicate>0"
+        "Test0.ts::program:Window<interface>",
+        "Test0.ts::program:Window<interface>1"
       )
     }
 
-    "not change for types that do not share their name with anything" in {
+    "only get the suffix for types that exist for the type checker" in {
       val cpg = code("""
           |interface Props { name: string }
           |type Value = { value: string };
+          |class Impl {}
+          |enum Level { Low }
           |function render(props: Props, value: Value) {}
           |""".stripMargin)
-      fileTypeDeclFullNames(cpg, "Props") shouldBe List("Test0.ts::program:Props")
-      fileTypeDeclFullNames(cpg, "Value") shouldBe List("Test0.ts::program:Value")
+      fileTypeDeclFullNames(cpg, "Props") shouldBe List("Test0.ts::program:Props<interface>")
+      fileTypeDeclFullNames(cpg, "Value") shouldBe List("Test0.ts::program:Value<type>")
+      fileTypeDeclFullNames(cpg, "Impl") shouldBe List("Test0.ts::program:Impl")
+      fileTypeDeclFullNames(cpg, "Level") shouldBe List("Test0.ts::program:Level")
     }
   }
 
   "TYPE_DECLs for the target of a type alias" should {
 
-    "stay unique for several aliases of the same target" in {
+    "be unique for several aliases of the same target" in {
       val cpg = code("""
           |export type A = Record<string, never>;
           |export type B = Record<string, never>;
           |""".stripMargin)
-      cpg.typeDecl.nameExact("A").fullName.l shouldBe List("Test0.ts::program:A")
-      cpg.typeDecl.nameExact("B").fullName.l shouldBe List("Test0.ts::program:B")
+      cpg.typeDecl.nameExact("A").fullName.l shouldBe List("Test0.ts::program:A<type>")
+      cpg.typeDecl.nameExact("B").fullName.l shouldBe List("Test0.ts::program:B<type>")
       fileTypeDeclFullNames(cpg, "Record<string, ANY>") shouldBe List(
-        "Test0.ts::program:Record<string, ANY>",
-        "Test0.ts::program:Record<string, ANY><duplicate>0"
+        "Test0.ts::program:Record<string, ANY><type>",
+        "Test0.ts::program:Record<string, ANY><type>1"
       )
     }
   }
