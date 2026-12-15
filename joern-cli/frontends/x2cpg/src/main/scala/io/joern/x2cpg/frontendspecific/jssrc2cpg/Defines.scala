@@ -23,6 +23,11 @@ object Defines {
   val GlobalNamespace: String   = NamespaceTraversal.globalNamespaceName
   val OperatorsNew: String      = "<operator>.new" // TODO: place "<operator>.new" into the schema
 
+  // Types that only exist for the type checker live in their own namespace and never collide with the function, class
+  // or enum of the same name.
+  val InterfaceSuffix: String = "<interface>"
+  val TypeAliasSuffix: String = "<type>"
+
   // EJS <%= %> escaped output, modeled as a call for sink detection.
   // Same as the actual EJS compiler output:
   // https://github.com/mde/ejs/blob/2c41365ca042a70978e5795adc05fbb8b35fb013/lib/esm/ejs.js#L878

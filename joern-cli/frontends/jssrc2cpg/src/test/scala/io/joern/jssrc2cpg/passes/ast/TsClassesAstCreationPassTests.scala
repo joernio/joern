@@ -261,12 +261,12 @@ class TsClassesAstCreationPassTests extends JsSrc2CpgSuite(".ts") {
       inside(cpg.typeDecl("Greeter").l) { case List(greeter) =>
         greeter.name shouldBe "Greeter"
         greeter.code shouldBe "interface Greeter"
-        greeter.fullName shouldBe "Test0.ts::program:Greeter"
+        greeter.fullName shouldBe "Test0.ts::program:Greeter<interface>"
         greeter.filename shouldBe "Test0.ts"
         greeter.file.name.head shouldBe "Test0.ts"
         inside(cpg.typeDecl("Greeter").member.l) { case List(init, greeting, name, propName, foo, anon, toString) =>
           init.name shouldBe "<init>"
-          init.typeFullName shouldBe "Test0.ts::program:Greeter"
+          init.typeFullName shouldBe "Test0.ts::program:Greeter<interface>"
           init.dynamicTypeHintFullName shouldBe List("Test0.ts::program:Greeter:<init>")
           greeting.name shouldBe "greeting"
           greeting.code shouldBe "greeting: string;"
@@ -304,7 +304,7 @@ class TsClassesAstCreationPassTests extends JsSrc2CpgSuite(".ts") {
        |  new (param: string) : Greeter
        |}
        |""".stripMargin)
-      inside(cpg.typeDecl.fullNameExact("Test0.ts::program:Greeter").l) { case List(greeter) =>
+      inside(cpg.typeDecl.fullNameExact("Test0.ts::program:Greeter<interface>").l) { case List(greeter) =>
         greeter.name shouldBe "Greeter"
         greeter.code shouldBe "interface Greeter"
         greeter.filename shouldBe "Test0.ts"

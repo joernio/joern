@@ -321,6 +321,26 @@ trait AstCreatorHelper(implicit withSchemaValidation: ValidationMode) { this: As
     (name, fullName)
   }
 
+  /** Like [[calcTypeNameAndFullName]], but for types that only exist for the type checker (interfaces, type aliases).
+    * Their full names are suffixed, which keeps them apart from the function, class or enum of the same name. Types of
+    * the same kind that share a name (e.g. merged interfaces) are told apart with a counter.
+    */
+  protected def calcTypeOnlyNameAndFullName(
+    node: BabelNode,
+    suffix: String,
+    preCalculatedName: Option[String] = None
+  ): (String, String) = {
+    val (name, fullName) = calcTypeNameAndFullName(node, preCalculatedName)
+    val baseFullName     = s"$fullName$suffix"
+    var uniqueFullName   = baseFullName
+    var counter          = 1
+    while (!typeOnlyFullNames.add(uniqueFullName)) {
+      uniqueFullName = s"$baseFullName$counter"
+      counter += 1
+    }
+    (name, uniqueFullName)
+  }
+
   private def typeId(node: BabelNode): Option[BabelNode] = node match {
     case n: ClassDeclaration       => n.id
     case n: ClassExpression        => n.id
