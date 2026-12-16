@@ -359,6 +359,10 @@ class EnumTests extends Rust2CpgSuite(noSysRoot = true) {
         zero.referencingIdentifiers.inCall.code.l shouldBe List("self.0 = 0")
         one.referencingIdentifiers.inCall.code.l shouldBe List("self.1 = 1")
       }
+      inside(cpg.method.nameExact("Rgb").parameter.sortBy(_.index).l) { case zero :: one :: Nil =>
+        zero.referencingIdentifiers.inCall.code.l shouldBe List("Rgb::<init>(<tmp>0, 0, 1)")
+        one.referencingIdentifiers.inCall.code.l shouldBe List("Rgb::<init>(<tmp>0, 0, 1)")
+      }
     }
 
     "have correct ctor wrapper" in {
