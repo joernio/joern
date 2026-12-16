@@ -262,6 +262,13 @@ class EnumTests extends Rust2CpgSuite(noSysRoot = true) {
       }
     }
 
+    "have correct REF edges" in {
+      inside(cpg.typeDecl.nameExact("Named").method.parameter.sortBy(_.index).l) { case self :: name :: Nil =>
+        self.referencingIdentifiers.inCall.code.l shouldBe List("self.name")
+        name.referencingIdentifiers.inCall.code.l shouldBe List("self.name = name")
+      }
+    }
+
     "have correct constructor call" in {
       inside(cpg.call.nameExact("<init>").l) { case init :: Nil =>
         init.methodFullName shouldBe "rust2cpgtest::Color::Named::<init>"
@@ -343,6 +350,14 @@ class EnumTests extends Rust2CpgSuite(noSysRoot = true) {
         case assignZero :: assignOne :: Nil =>
           assignZero.code shouldBe "self.0 = 0"
           assignOne.code shouldBe "self.1 = 1"
+      }
+    }
+
+    "have correct REF edges" in {
+      inside(cpg.typeDecl.nameExact("Rgb").method.parameter.sortBy(_.index).l) { case self :: zero :: one :: Nil =>
+        self.referencingIdentifiers.inCall.code.l shouldBe List("self.0", "self.1")
+        zero.referencingIdentifiers.inCall.code.l shouldBe List("self.0 = 0")
+        one.referencingIdentifiers.inCall.code.l shouldBe List("self.1 = 1")
       }
     }
 

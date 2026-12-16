@@ -2242,23 +2242,28 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
       )
     }
 
-    // self.x = x; etc.
-    val fieldAssignAsts = fields.zip(fieldParams).map { case (fieldData, fieldParam) =>
-      val selfAst = identifierAst(fieldData.node, selfName, selfName, typeDecl.fullName)
-      val lhs     = fieldAccessAst(
-        fieldData.node,
-        fieldData.node,
-        selfAst,
-        s"$selfName.${fieldData.name}",
-        fieldData.name,
-        fieldData.typ
-      )
-      val rhs = identifierAst(fieldData.node, fieldData.name, fieldData.name, fieldData.typ)
-      callAst(assignmentNode(fieldData.node, s"$selfName.${fieldData.name} = ${fieldData.name}"), Seq(lhs, rhs))
+    val bodyAst = contextStack.within(new MethodContext(method)) {
+      (selfParam +: fieldParams).foreach(contextStack.declareParameter)
+
+      // self.x = x; etc.
+      val fieldAssignAsts = fields.zip(fieldParams).map { case (fieldData, fieldParam) =>
+        val selfAst = identifierAst(fieldData.node, selfName, selfName, typeDecl.fullName)
+        val lhs     = fieldAccessAst(
+          fieldData.node,
+          fieldData.node,
+          selfAst,
+          s"$selfName.${fieldData.name}",
+          fieldData.name,
+          fieldData.typ
+        )
+        val rhs = identifierAst(fieldData.node, fieldData.name, fieldData.name, fieldData.typ)
+        callAst(assignmentNode(fieldData.node, s"$selfName.${fieldData.name} = ${fieldData.name}"), Seq(lhs, rhs))
+      }
+
+      blockAst(blockNode(node), fieldAssignAsts.toList)
     }
 
     val paramAsts = (selfParam +: fieldParams).map(Ast(_))
-    val bodyAst   = blockAst(blockNode(node), fieldAssignAsts.toList)
     methodAst(
       method = method,
       parameters = paramAsts,

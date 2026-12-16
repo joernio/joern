@@ -74,6 +74,15 @@ class StructTests extends Rust2CpgSuite(noSysRoot = true) {
         assignY.code shouldBe "self.y = y"
       }
     }
+
+    "have correct REF edges" in {
+      inside(cpg.typeDecl.nameExact("Foo").method.parameter.sortBy(_.index).l) {
+        case paramSelf :: paramX :: paramY :: Nil =>
+          paramSelf.referencingIdentifiers.inCall.code.l shouldBe List("self.x", "self.y")
+          paramX.referencingIdentifiers.inCall.code.l shouldBe List("self.x = x")
+          paramY.referencingIdentifiers.inCall.code.l shouldBe List("self.y = y")
+      }
+    }
   }
 
   "a top-level tuple struct" should {
@@ -140,6 +149,15 @@ class StructTests extends Rust2CpgSuite(noSysRoot = true) {
           ident.typeFullName shouldBe "i32"
         }
         assign1.code shouldBe "self.1 = 1"
+      }
+    }
+
+    "have correct REF edges" in {
+      inside(cpg.typeDecl.nameExact("Pair").method.parameter.sortBy(_.index).l) {
+        case paramSelf :: param0 :: param1 :: Nil =>
+          paramSelf.referencingIdentifiers.inCall.code.l shouldBe List("self.0", "self.1")
+          param0.referencingIdentifiers.inCall.code.l shouldBe List("self.0 = 0")
+          param1.referencingIdentifiers.inCall.code.l shouldBe List("self.1 = 1")
       }
     }
 
