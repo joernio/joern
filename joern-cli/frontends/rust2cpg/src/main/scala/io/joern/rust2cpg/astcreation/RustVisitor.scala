@@ -2438,8 +2438,8 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
     } else {
       val tmpName       = contextStack.nextTmpName()
       val typeFullName  = typeFullNameForExpr(matchExpr.expr)
-      val tmpLocalAst   = Ast(localNode(matchExpr.expr, tmpName, tmpName, typeFullName))
-      val mkTmpIdentAst = () => Ast(identifierNode(matchExpr.expr, tmpName, tmpName, typeFullName))
+      val tmpLocalAst   = localAst(matchExpr.expr, tmpName, tmpName, typeFullName)
+      val mkTmpIdentAst = () => identifierAst(matchExpr.expr, tmpName, tmpName, typeFullName)
       val tmpAssignAst  = callAst(
         assignmentNode(matchExpr.expr, s"$tmpName = ${code(matchExpr.expr)}"),
         Seq(mkTmpIdentAst(), mkSourceAst())

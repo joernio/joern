@@ -408,6 +408,10 @@ class MatchTests extends Rust2CpgSuite(noSysRoot = true) {
       }
     }
 
+    "have correct REF edges" in {
+      cpg.method.nameExact("foo").local.nameExact("<tmp>0").referencingIdentifiers.lineNumber.l shouldBe List(5, 5)
+    }
+
     "have jump targets for each match arm" in {
       inside(cpg.controlStructure.controlStructureTypeExact(ControlStructureTypes.MATCH).whenTrue.astChildren.l) {
         case (case1: JumpTarget) :: (arm1: Block) :: (case2: JumpTarget) :: (arm2: Block) :: Nil =>
@@ -467,6 +471,10 @@ class MatchTests extends Rust2CpgSuite(noSysRoot = true) {
         case Identifier(name = "<tmp>0", typeFullName = "i32") :: Nil =>
           succeed
       }
+    }
+
+    "have correct REF edges" in {
+      cpg.method.nameExact("main").local.nameExact("<tmp>0").referencingIdentifiers.lineNumber.l shouldBe List(3, 3)
     }
   }
 
