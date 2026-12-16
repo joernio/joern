@@ -4,6 +4,8 @@ import io.shiftleft.codepropertygraph.generated.nodes.CfgNode
 import io.joern.x2cpg.passes.controlflow.cfgcreation.Cfg.CfgEdgeType
 import org.slf4j.LoggerFactory
 
+import scala.collection.mutable
+
 /** A control flow graph that is under construction, consisting of:
   *
   * @param entryNode
@@ -107,12 +109,50 @@ object Cfg {
 
   def from(cfgs: Cfg*): Cfg = {
     Cfg(
-      jumpsToLabel = cfgs.map(_.jumpsToLabel).reduceOption((x, y) => x ++ y).getOrElse(List()),
-      breaks = cfgs.map(_.breaks).reduceOption((x, y) => x ++ y).getOrElse(List()),
-      continues = cfgs.map(_.continues).reduceOption((x, y) => x ++ y).getOrElse(List()),
-      caseLabels = cfgs.map(_.caseLabels).reduceOption((x, y) => x ++ y).getOrElse(List()),
-      labeledNodes = cfgs.map(_.labeledNodes).reduceOption((x, y) => x ++ y).getOrElse(Map())
+      jumpsToLabel = cfgs.flatMap(_.jumpsToLabel).toList,
+      breaks = cfgs.flatMap(_.breaks).toList,
+      continues = cfgs.flatMap(_.continues).toList,
+      caseLabels = cfgs.flatMap(_.caseLabels).toList,
+      labeledNodes = cfgs.map(_.labeledNodes).reduceOption(_ ++ _).getOrElse(Map())
     )
+  }
+
+  /** Appends nonempty CFGs from left to right, preserving edge and jump order. Each CFG's fringe connects to the next
+    * CFG's entry node. Concatenation takes time proportional to the combined size of the CFGs.
+    */
+  private[cfgcreation] def concat(cfgs: Seq[Cfg]): Cfg = {
+    val nonEmptyCfgs = cfgs.iterator.filterNot(_ == Cfg.empty)
+    if (!nonEmptyCfgs.hasNext) {
+      Cfg.empty
+    } else {
+      val first        = nonEmptyCfgs.next()
+      val edges        = mutable.ListBuffer.from(first.edges)
+      val jumpsToLabel = mutable.ListBuffer.from(first.jumpsToLabel)
+      val breaks       = mutable.ListBuffer.from(first.breaks)
+      val continues    = mutable.ListBuffer.from(first.continues)
+      val caseLabels   = mutable.ListBuffer.from(first.caseLabels)
+      var labeledNodes = first.labeledNodes
+      var fringe       = first.fringe
+      nonEmptyCfgs.foreach { cfg =>
+        edges ++= cfg.edges
+        edges ++= edgesFromFringeTo(fringe, cfg.entryNode)
+        jumpsToLabel ++= cfg.jumpsToLabel
+        breaks ++= cfg.breaks
+        continues ++= cfg.continues
+        caseLabels ++= cfg.caseLabels
+        labeledNodes = labeledNodes ++ cfg.labeledNodes
+        fringe = cfg.fringe
+      }
+      first.copy(
+        fringe = fringe,
+        edges = edges.toList,
+        jumpsToLabel = jumpsToLabel.toList,
+        labeledNodes = labeledNodes,
+        breaks = breaks.toList,
+        continues = continues.toList,
+        caseLabels = caseLabels.toList
+      )
+    }
   }
 
   /** The safe "null" Cfg.
