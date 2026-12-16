@@ -78,7 +78,7 @@ class DdgGenerator private[reachingdef] (semantics: Semantics, graphHasModules: 
     implicit val validator: CachedEdgeValidator = new CachedEdgeValidator
 
     val numberToNode = problem.flowGraph.asInstanceOf[ReachingDefFlowGraph].numberToNode
-    val gen          = transfer.asInstanceOf[ReachingDefTransferFunction].gen
+    val gen          = transfer.asInstanceOf[ReachingDefTransferFunction].genDefinitions
 
     val allNodes      = in.keys.toList
     val usageAnalyzer = new UsageAnalyzer(problem, in)
@@ -552,10 +552,10 @@ private[reachingdef] class UsageAnalyzer(
       val cost  = lists.iterator.map(list => readCost(list, incoming)).sum
       use -> {
         if (cost > longListLength && cost > incomingSize) {
-          incoming.filter { inElement =>
+          SortedDefinitions.from(incoming.iterator.filter { inElement =>
             val inElemNode = numberToNode(inElement)
             isUsing(use, inElemNode)
-          }
+          })
         } else {
           usedAmong(lists, use, incoming)
         }
@@ -567,9 +567,9 @@ private[reachingdef] class UsageAnalyzer(
   private[reachingdef] def usedByIndex(use: CfgNode, incoming: Set[Definition]): Set[Definition] =
     usedAmong(candidateListsFor(use), use, incoming)
 
-  /** The definitions in `lists` that `incoming` holds and `use` uses. When `incoming` is a view of
-    * [[CompactReachingDefSets]], a list of at least `longListLength` definitions is read through its [[ChunkedList]];
-    * any other list is tested definition by definition.
+  /** The definitions in `lists` that `incoming` holds and `use` uses, as [[SortedDefinitions]]; a definition in more
+    * than one list is tested once. When `incoming` is a view of [[CompactReachingDefSets]], a list of at least
+    * `longListLength` definitions is read through its [[ChunkedList]]; any other list is read definition by definition.
     */
   private def usedAmong(
     lists: Iterable[mutable.ArrayBuffer[Definition]],
@@ -580,14 +580,12 @@ private[reachingdef] class UsageAnalyzer(
       case view: ChunkedDefinitions => view
       case _                        => null
     }
-    val used                              = mutable.BitSet()
-    def test(candidate: Definition): Unit =
-      if (!used.contains(candidate) && isUsing(use, numberToNode(candidate))) used.add(candidate)
+    val held = mutable.ArrayBuilder.make[Definition]
     lists.foreach { list =>
-      if (view != null && list.length >= longListLength) chunkedListOf(list, view).foreachHeld(view)(test)
-      else list.foreach(candidate => if (incoming.contains(candidate)) test(candidate))
+      if (view != null && list.length >= longListLength) chunkedListOf(list, view).foreachHeld(view)(held += _)
+      else list.foreach(candidate => if (incoming.contains(candidate)) held += candidate)
     }
-    used
+    SortedDefinitions.from(held.result()).filter(candidate => isUsing(use, numberToNode(candidate)))
   }
 
   /** The cost of reading `list` against `incoming`: the words of its [[ChunkedList]] for a list of at least

@@ -19,10 +19,62 @@ object Definition {
   }
 }
 
+/** Distinct definitions in ascending order, stored in an array whose length equals the number of definitions.
+  * Operations such as `filter`, `diff` and `concat` preserve this representation.
+  */
+private[reachingdef] final class SortedDefinitions private (definitions: Array[Definition])
+    extends scala.collection.AbstractSet[Definition] {
+
+  override def contains(definition: Definition): Boolean = java.util.Arrays.binarySearch(definitions, definition) >= 0
+
+  override def iterator: Iterator[Definition] = definitions.iterator
+
+  override def size: Int = definitions.length
+
+  override def knownSize: Int = definitions.length
+
+  override def isEmpty: Boolean = definitions.isEmpty
+
+  override def diff(that: Set[Definition]): Set[Definition] = fromSpecific(iterator.filterNot(that.contains))
+
+  override def empty: Set[Definition] = SortedDefinitions.empty
+
+  override protected def fromSpecific(elements: IterableOnce[Definition]): Set[Definition] =
+    SortedDefinitions.from(elements)
+
+  override protected def newSpecificBuilder: mutable.Builder[Definition, Set[Definition]] =
+    mutable.ArrayBuilder.make[Definition].mapResult(SortedDefinitions.fromArray)
+}
+
+private[reachingdef] object SortedDefinitions {
+
+  val empty: SortedDefinitions = new SortedDefinitions(Array.emptyIntArray)
+
+  def from(definitions: IterableOnce[Definition]): SortedDefinitions = fromArray(definitions.iterator.toArray)
+
+  /** The definitions of `array`, which is sorted in place. */
+  private def fromArray(array: Array[Definition]): SortedDefinitions = {
+    java.util.Arrays.sort(array)
+    var length = 0
+    array.indices.foreach { i =>
+      if (i == 0 || array(i) != array(i - 1)) {
+        array(length) = array(i)
+        length += 1
+      }
+    }
+    new SortedDefinitions(if (length == array.length) array else java.util.Arrays.copyOf(array, length))
+  }
+}
+
 object ReachingDefProblem {
   def create(method: Method): DataFlowProblem[CfgNode, mutable.BitSet] = {
     val flowGraph = new ReachingDefFlowGraph(method)
-    create(flowGraph, new OptimizedReachingDefTransferFunction(flowGraph))
+    create(
+      flowGraph,
+      new OptimizedReachingDefTransferFunction(flowGraph) {
+        override private[reachingdef] def buildsGenDefinitionsDirectly: Boolean = true
+      }
+    )
   }
 
   /** The problem of `flowGraph` with `transfer`, whose `gen` is built when the solver first reads it. */
@@ -182,12 +234,30 @@ class ReachingDefTransferFunction(flowGraph: ReachingDefFlowGraph) extends Trans
 
   val method: Method = flowGraph.method
 
-  /** Built on first use. Each call's set is a bit set as long as the call's node number, so `gen` grows with the square
-    * of the method's size; [[ReachingDefPass]] decides from [[numberOfDefinitions]] whether to skip a method, so a
-    * method it skips never builds it.
+  /** Built on first use. Each set is a bit set as long as its largest definition number, so `gen` grows with the square
+    * of the method's size. The transfer function of [[ReachingDefProblem.create]] does not build it for
+    * [[ReachingDefPass]]: the solver and [[DdgGenerator]] read [[genDefinitions]].
     */
   lazy val gen: Map[CfgNode, mutable.BitSet] =
     initGen(method).withDefaultValue(mutable.BitSet())
+
+  /** Whether [[genDefinitions]] is built by [[initGenDefinitions]] without building [[gen]]. True only for the transfer
+    * function of [[ReachingDefProblem.create]], whose `initGen` is not overridden. Otherwise [[genDefinitions]] is
+    * built from [[gen]], so that an overridden `initGen` decides the sets the solver, the kill masks and
+    * [[DdgGenerator]] read.
+    */
+  private[reachingdef] def buildsGenDefinitionsDirectly: Boolean = false
+
+  /** The sets of [[gen]], each as [[SortedDefinitions]], in space proportional to the number of definitions it holds.
+    * Built on first use; [[ReachingDefPass]] decides from [[numberOfDefinitions]] whether to skip a method, so a method
+    * it skips never builds it.
+    */
+  private[reachingdef] lazy val genDefinitions: Map[CfgNode, Set[Definition]] = {
+    val definitions: Map[CfgNode, Set[Definition]] =
+      if (buildsGenDefinitionsDirectly) initGenDefinitions(method)
+      else gen.map { case (node, bits) => node -> SortedDefinitions.from(bits) }
+    definitions.withDefaultValue(SortedDefinitions.empty)
+  }
 
   /** The number of definitions in [[gen]] as [[initGen]] builds it, counted without building it. */
   private[reachingdef] lazy val numberOfDefinitions: Int =
@@ -207,7 +277,7 @@ class ReachingDefTransferFunction(flowGraph: ReachingDefFlowGraph) extends Trans
     * builds them.
     */
   private[reachingdef] lazy val killMasks: Map[CfgNode, Array[Array[Definition]]] =
-    initKillMasks(method, gen).withDefaultValue(Array.empty)
+    initKillMasks(method, genDefinitions).withDefaultValue(Array.empty)
 
   /** For a given flow graph node `n` and set of definitions `x`, apply the transfer function to obtain the updated set
     * of definitions: remove `n`'s [[killMasks]] from `x` and add `gen(n)`, which gives `gen(n) ∪ (x \ kill(n))`.
@@ -220,17 +290,21 @@ class ReachingDefTransferFunction(flowGraph: ReachingDefFlowGraph) extends Trans
 
   /** Initialize the map `gen`, a map that contains generated definitions for each flow graph node.
     */
-  def initGen(method: Method): Map[CfgNode, mutable.BitSet] = {
+  def initGen(method: Method): Map[CfgNode, mutable.BitSet] =
+    initGenDefinitions(method).map { case (node, definitions) => node -> mutable.BitSet.fromSpecific(definitions) }
+
+  /** Initialize [[genDefinitions]]: the definitions of `initGen(method)`, each set as [[SortedDefinitions]]. */
+  private[reachingdef] def initGenDefinitions(method: Method): Map[CfgNode, Set[Definition]] = {
 
     val defsForParams = method.parameter.l.map { param =>
-      param -> mutable.BitSet(Definition.fromNode(param.asInstanceOf[CfgNode], nodeToNumber))
+      param -> SortedDefinitions.from(Iterator.single(Definition.fromNode(param.asInstanceOf[CfgNode], nodeToNumber)))
     }
 
     // We filter out field accesses to ensure that they propagate
     // taint unharmed.
 
     val defsForCalls = definingCalls(method).map { call =>
-      call -> mutable.BitSet(definitionsOf(call)*)
+      call -> SortedDefinitions.from(definitionsOf(call))
     }
     (defsForParams ++ defsForCalls).toMap
   }
@@ -352,7 +426,7 @@ class ReachingDefTransferFunction(flowGraph: ReachingDefFlowGraph) extends Trans
   /** Initialize [[killMasks]]. A variable whose only definition is the call's own gets no mask. */
   private[reachingdef] def initKillMasks(
     method: Method,
-    gen: Map[CfgNode, mutable.BitSet]
+    gen: Map[CfgNode, Set[Definition]]
   ): Map[CfgNode, Array[Array[Definition]]] =
     killingCalls(method).map { call =>
       call -> gen(call).iterator

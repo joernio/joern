@@ -44,20 +44,28 @@ class ReachingDefPassTests extends AnyWordSpec with Matchers {
       .cpg
 
   /** A [[ReachingDefPass]] that records the methods whose `gen` and kill sets it builds. Its problems are built as
-    * [[ReachingDefProblem.create]] builds them, with a transfer function that records each call of `initGen`,
-    * `initKill` and `initKillMasks`.
+    * [[ReachingDefProblem.create]] builds them, with a transfer function that records each call of
+    * `initGenDefinitions`, `initGen` (the sets as bit sets), `initKill` and `initKillMasks`.
     */
   private class KillSetRecordingPass(cpg: Cpg, maxNumberOfDefinitions: Int)
       extends ReachingDefPass(cpg, maxNumberOfDefinitions)(DefaultSemantics()) {
 
-    val methodsWithGen: mutable.Set[String]      = ConcurrentHashMap.newKeySet[String]().asScala
-    val methodsWithKillSets: mutable.Set[String] = ConcurrentHashMap.newKeySet[String]().asScala
+    val methodsWithGen: mutable.Set[String]       = ConcurrentHashMap.newKeySet[String]().asScala
+    val methodsWithBitSetGen: mutable.Set[String] = ConcurrentHashMap.newKeySet[String]().asScala
+    val methodsWithKillSets: mutable.Set[String]  = ConcurrentHashMap.newKeySet[String]().asScala
 
     override private[reachingdef] def createProblem(method: Method): DataFlowProblem[CfgNode, mutable.BitSet] = {
       val flowGraph = new ReachingDefFlowGraph(method)
       val transfer  = new OptimizedReachingDefTransferFunction(flowGraph) {
-        override def initGen(method: Method): Map[CfgNode, mutable.BitSet] = {
+        override private[reachingdef] def buildsGenDefinitionsDirectly: Boolean = true
+        override private[reachingdef] def initGenDefinitions(
+          method: Method
+        ): Map[CfgNode, collection.Set[Definition]] = {
           methodsWithGen.add(method.fullName)
+          super.initGenDefinitions(method)
+        }
+        override def initGen(method: Method): Map[CfgNode, mutable.BitSet] = {
+          methodsWithBitSetGen.add(method.fullName)
           super.initGen(method)
         }
         override private[reachingdef] def initKill(
@@ -69,7 +77,7 @@ class ReachingDefPassTests extends AnyWordSpec with Matchers {
         }
         override private[reachingdef] def initKillMasks(
           method: Method,
-          gen: Map[CfgNode, mutable.BitSet]
+          gen: Map[CfgNode, collection.Set[Definition]]
         ): Map[CfgNode, Array[Array[Definition]]] = {
           methodsWithKillSets.add(method.fullName)
           super.initKillMasks(method, gen)
@@ -91,6 +99,14 @@ class ReachingDefPassTests extends AnyWordSpec with Matchers {
       pass.createAndApply()
       pass.methodsWithGen.toSet shouldBe Set("small")
       pass.methodsWithKillSets.toSet shouldBe Set("small")
+    }
+
+    "solve the method within the limit without building its gen sets as bit sets" in {
+      val cpg  = cpgWithTwoMethods()
+      val pass = new KillSetRecordingPass(cpg, maxNumberOfDefinitions = 4)
+      pass.createAndApply()
+      pass.methodsWithBitSetGen shouldBe empty
+      reachingDefEdgeCount(cpg.method.nameExact("small").head) should be > 0
     }
 
     "count each method's definitions as its gen sets hold them" in {
