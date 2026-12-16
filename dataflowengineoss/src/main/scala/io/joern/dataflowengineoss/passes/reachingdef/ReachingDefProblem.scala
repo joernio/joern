@@ -116,6 +116,13 @@ class ReachingDefFlowGraph(val method: Method) extends FlowGraph[CfgNode] {
   private val firstOutputParam = firstParam.flatMap(_.asOutput.headOption)
   private val lastOutputParam  = method.parameter.sortBy(_.index).asOutput.lastOption
 
+  /** Parameters grouped by index in method traversal order. */
+  private val parametersByIndex: Map[Int, List[MethodParameterIn]] = method.parameter.l.groupBy(_.index)
+
+  /** Returns all parameters with the given index in method traversal order. */
+  private def parametersAt(index: Int): Iterator[MethodParameterIn] =
+    parametersByIndex.getOrElse(index, Nil).iterator
+
   private val lastActualCfgNode = exitNode.cfgIn.nextOption()
 
   override val allNodesReversePostOrder: List[CfgNode] =
@@ -186,13 +193,13 @@ class ReachingDefFlowGraph(val method: Method) extends FlowGraph[CfgNode] {
     n.out(EdgeTypes.CFG).map(_.asInstanceOf[CfgNode]).l
 
   private def nextParamOrBody(param: MethodParameterIn): List[CfgNode] = {
-    val nextParam = param.method.parameter.index(param.index + 1).headOption
+    val nextParam = parametersAt(param.index + 1).headOption
     if (nextParam.isDefined) { nextParam.toList }
     else { param.method.cfgFirst.l }
   }
 
   private def nextParamOutOrExit(paramOut: MethodParameterOut): List[CfgNode] = {
-    val nextParam = paramOut.method.parameter.index(paramOut.index + 1).asOutput.headOption
+    val nextParam = parametersAt(paramOut.index + 1).asOutput.headOption
     if (nextParam.isDefined) { nextParam.toList }
     else { List(exitNode) }
   }
@@ -208,13 +215,13 @@ class ReachingDefFlowGraph(val method: Method) extends FlowGraph[CfgNode] {
   }
 
   private def previousParamOrEntry(param: MethodParameterIn): List[CfgNode] = {
-    val prevParam = param.method.parameter.index(param.index - 1).headOption
+    val prevParam = parametersAt(param.index - 1).headOption
     if (prevParam.isDefined) { prevParam.toList }
     else { List(method) }
   }
 
   private def previousOutputParamOrLastNodeOfBody(paramOut: MethodParameterOut): List[CfgNode] = {
-    val prevParam = paramOut.method.parameter.index(paramOut.index - 1).asOutput.headOption
+    val prevParam = parametersAt(paramOut.index - 1).asOutput.headOption
     if (prevParam.isDefined) { prevParam.toList }
     else { lastActualCfgNode.toList }
   }
