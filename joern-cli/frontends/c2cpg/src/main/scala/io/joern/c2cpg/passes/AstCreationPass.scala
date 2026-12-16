@@ -22,6 +22,7 @@ import org.slf4j.{Logger, LoggerFactory}
 import java.nio.file.{Path, Paths}
 import scala.collection.immutable.ListMap
 import scala.collection.mutable
+import scala.util.Try
 
 object AstCreationPass {
 
@@ -72,6 +73,12 @@ object AstCreationPass {
     }
   }
 
+  private[c2cpg] def relativeUnderInput(path: String, inputPath: String): String = {
+    val relative = SourceFiles.toRelativePath(path, inputPath)
+    if (Paths.get(relative).isAbsolute) SourceFiles.toRelativePathIfBelow(path, inputPath)
+    else relative
+  }
+
 }
 
 class AstCreationPass(
@@ -118,15 +125,61 @@ class AstCreationPass(
   }
 
   override def generateParts(): Array[(Path, ILanguage)] = {
-    val sourceFiles = if (config.compilationDatabaseFilename.isEmpty) {
+    val headerLanguages = includedHeaderLanguages()
+    val sourceFiles     = if (config.compilationDatabaseFilename.isEmpty) {
       sourceFilesFromDirectory()
+    } else if (previousAccumulator.nonEmpty) {
+      val configuredHeaders = sourceFilesFromCompilationDatabase(config.compilationDatabaseFilename.get)
+      sourceFilesFromHeaders(headerLanguages.keys ++ configuredHeaders)
     } else {
       sourceFilesFromCompilationDatabase(config.compilationDatabaseFilename.get)
     }
     sourceFiles.flatMap { file =>
       val path = Paths.get(file).toAbsolutePath
-      CdtParser.languageMappingForSourceFile(path, previousAccumulator.fold(Map.empty)(_.headerIncludes.toMap), config)
+      CdtParser.languageMappingForSourceFile(path, headerLanguages, config)
     }
+  }
+
+  private def includedHeaderLanguages(): Map[String, HeaderFileParserLanguage] = {
+    val headers = previousAccumulator.fold(Map.empty[String, HeaderFileParserLanguage])(_.headerIncludes.toMap)
+    if (config.compilationDatabaseFilename.isEmpty) headers
+    else {
+      headers.toVector
+        .flatMap { (file, language) => Try(Paths.get(file).toRealPath()).toOption.map(_.toString -> language) }
+        .groupMap(_._1)(_._2)
+        .map { (file, languages) =>
+          val distinct = languages.distinct
+          file -> (if (distinct.size == 1) distinct.head else HeaderFileParserLanguage.Both)
+        }
+    }
+  }
+
+  private def isBelowInputPath(path: Path, inputRoot: Path): Boolean = {
+    // ponytail: O(1) startsWith when paths share canonicalization; toRelativePath covers Windows 8.3 vs long names.
+    path.startsWith(inputRoot) ||
+    !Paths.get(SourceFiles.toRelativePath(path.toString, config.inputPath)).isAbsolute
+  }
+
+  private def sourceFilesFromHeaders(headers: Iterable[String]): Array[String] = {
+    val inputRoot = Paths.get(config.inputPath).toRealPath()
+    val files     = headers.iterator
+      .flatMap(file => Try(Paths.get(file).toRealPath()).toOption)
+      .filter(path =>
+        isBelowInputPath(path, inputRoot) && fileExtensions.exists(StringUtils.endsWithIgnoreCase(path.toString, _))
+      )
+      .map(_.toString)
+      .toList
+      .distinct
+      .sorted
+    SourceFiles
+      .filterFiles(
+        files,
+        inputRoot.toString,
+        ignoredDefaultRegex = Option(C2Cpg.DefaultIgnoredFolders),
+        ignoredFilesRegex = Option(config.ignoredFilesRegex),
+        ignoredFilesPath = Option(config.ignoredFiles)
+      )
+      .toArray
   }
 
   private def sourceFilesFromDirectory(): Array[String] = {
@@ -187,7 +240,7 @@ class AstCreationPass(
     accumulator: Accumulator
   ): Unit = {
     val (path, language)   = fileAndLanguage
-    val relPath            = SourceFiles.toRelativePath(path.toString, config.inputPath)
+    val relPath            = AstCreationPass.relativeUnderInput(path.toString, config.inputPath)
     val (gotCpg, duration) = TimeUtils.time {
       val parseResult = cdtParser.parse(path, language, accumulator)
       parseResult match {
