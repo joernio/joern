@@ -33,7 +33,8 @@ class HeaderFileFinder(config: Config) {
     *      itself. The include is split into its directories and file name at `/` and `\` alike, and compared with each
     *      header's path exactly, in case too, on every host: `A/types.h` does not name `lib/a/types.h`. An absolute
     *      include (`/x.h`, `\x.h`, `\\host\x.h`, `C:x.h`) has no candidates. With no candidate the include stays
-    *      unresolved.
+    *      unresolved unless `includeBasenameFallback` is enabled, which ranks file-name matches by edit distance to the
+    *      attempted include path.
     *   2. A candidate's include directory is its path without the include. Candidates whose include directory holds
     *      `includer` come first, the nearest such directory first. The code base's top directory holds every file, so
     *      it does not count here.
@@ -75,9 +76,10 @@ class HeaderFileFinder(config: Config) {
     val absolute = include.startsWith("/") || include.startsWith("\\") || include.matches("[A-Za-z]:.*")
     val written  = components(include)
     written.lastOption.filterNot(_ => absolute).toList.flatMap { name =>
-      val includerDirectory = Option.when(realDirectory.nonEmpty)(Paths.get(realDirectory))
-      val ending = nameToPathMap.getOrElse(name, Nil).filter(candidate => nameElements(candidate).endsWith(written))
-      def distance(candidate: String): Int              = Levenshtein.distance(candidate, reference)
+      val includerDirectory                = Option.when(realDirectory.nonEmpty)(Paths.get(realDirectory))
+      val named                            = nameToPathMap.getOrElse(name, Nil)
+      val ending                           = named.filter(candidate => nameElements(candidate).endsWith(written))
+      def distance(candidate: String): Int = Levenshtein.distance(candidate, reference)
       def placement(candidate: String): (Int, Int, Int) = {
         val includeDirectory = realPath(candidate)
           .flatMap(real => Option(real.getParent))
@@ -92,10 +94,12 @@ class HeaderFileFinder(config: Config) {
           case _ => (2, 0, 0)
         }
       }
-      ending
-        .map(candidate => (candidate, placement(candidate), distance(candidate)))
-        .sortBy { case (_, place, dist) => (place, dist) }
-        .map(_._1)
+      if (ending.isEmpty && config.includeBasenameFallback) named.sortBy(distance)
+      else
+        ending
+          .map(candidate => (candidate, placement(candidate), distance(candidate)))
+          .sortBy { case (_, place, dist) => (place, dist) }
+          .map(_._1)
     }
   }
 
