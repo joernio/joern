@@ -2146,14 +2146,15 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
     }
 
     val bodyAst = contextStack.within(new MethodContext(method)) {
-      val tmpName = contextStack.nextTmpName()
+      fieldParams.foreach(contextStack.declareParameter)
 
-      val local = localNode(node, tmpName, tmpName, typeDecl.fullName)
+      val tmpName     = contextStack.nextTmpName()
+      val tmpLocalAst = localAst(node, tmpName, tmpName, typeDecl.fullName)
 
       // tmp = <operator>.alloc
       val allocAssignAst = {
         val allocCall   = operatorCallNode(node, Operators.alloc, Operators.alloc, Some(typeDecl.fullName))
-        val tmpIdentAst = Ast(identifierNode(node, tmpName, tmpName, typeDecl.fullName))
+        val tmpIdentAst = identifierAst(node, tmpName, tmpName, typeDecl.fullName)
         callAst(assignmentNode(node, s"$tmpName = ${Operators.alloc}"), Seq(tmpIdentAst, Ast(allocCall)))
       }
 
@@ -2170,21 +2171,19 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
           signature = None,
           typeFullName = Some("()")
         )
-        val tmpIdentAst = Ast(identifierNode(node, tmpName, tmpName, typeDecl.fullName))
+        val tmpIdentAst = identifierAst(node, tmpName, tmpName, typeDecl.fullName)
         val fieldArgs   = fields.map { fieldData =>
-          Ast(identifierNode(fieldData.node, fieldData.name, fieldData.name, fieldData.typ))
+          identifierAst(fieldData.node, fieldData.name, fieldData.name, fieldData.typ)
         }
 
         callAst(initCall, fieldArgs, base = Some(tmpIdentAst))
       }
 
       // return tmp
-      val retAst = returnAst(
-        returnNode(node, s"return $tmpName"),
-        Seq(Ast(identifierNode(node, tmpName, tmpName, typeDecl.fullName)))
-      )
+      val retAst =
+        returnAst(returnNode(node, s"return $tmpName"), Seq(identifierAst(node, tmpName, tmpName, typeDecl.fullName)))
 
-      blockAst(blockNode(node), List(Ast(local), allocAssignAst, initCallAst, retAst))
+      blockAst(blockNode(node), List(tmpLocalAst, allocAssignAst, initCallAst, retAst))
     }
 
     // The ctor can also be passed as a fn pointer/methodRef, so it needs the ::{fn} typeDecl

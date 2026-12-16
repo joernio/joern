@@ -159,6 +159,10 @@ class StructTests extends Rust2CpgSuite(noSysRoot = true) {
           param0.referencingIdentifiers.inCall.code.l shouldBe List("self.0 = 0")
           param1.referencingIdentifiers.inCall.code.l shouldBe List("self.1 = 1")
       }
+      inside(cpg.method.nameExact("Pair").parameter.sortBy(_.index).l) { case param0 :: param1 :: Nil =>
+        param0.referencingIdentifiers.inCall.code.l shouldBe List("Pair::<init>(<tmp>0, 0, 1)")
+        param1.referencingIdentifiers.inCall.code.l shouldBe List("Pair::<init>(<tmp>0, 0, 1)")
+      }
     }
 
     "have a standalone ctor wrapper" in {
