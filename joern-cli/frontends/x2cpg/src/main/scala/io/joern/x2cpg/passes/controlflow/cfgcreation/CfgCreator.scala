@@ -83,7 +83,7 @@ class CfgCreator(entryNode: Method, diffGraph: DiffGraphBuilder) {
   /** The CFG for all children is obtained by translating child ASTs one by one from left to right and appending them.
     */
   private def cfgForChildren(node: AstNode): Cfg =
-    node.astChildren.l.map(cfgFor).reduceOption((accumCfg, nextCfg) => accumCfg ++ nextCfg).getOrElse(Cfg.empty)
+    Cfg.concat(node.astChildren.l.map(cfgFor))
 
   /** Returns true if this node is a child to some `try` control structure, false if otherwise.
     */
@@ -390,10 +390,7 @@ class CfgCreator(entryNode: Method, diffGraph: DiffGraphBuilder) {
     * reference as well as queries that reference the inline code to be chosen as sources/sinks in data flow queries.
     */
   def cfgForInlinedCall(call: Call): Cfg = {
-    val cfgForMacroCall = call.argument.l
-      .map(cfgFor)
-      .reduceOption((accumCfg, nextCfg) => accumCfg ++ nextCfg)
-      .getOrElse(Cfg.empty) ++ cfgForSingleNode(call)
+    val cfgForMacroCall = Cfg.concat(call.argument.l.map(cfgFor)) ++ cfgForSingleNode(call)
     val cfgForExpansion = call.astChildren.lastOption.map(cfgFor).getOrElse(Cfg.empty)
     val cfg             = Cfg
       .from(cfgForMacroCall, cfgForExpansion)
