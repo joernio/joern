@@ -44,7 +44,7 @@ maven.install(
     name = "maven",
     artifacts = [
         "org.slf4j:slf4j-api:2.0.7",
-        "com.github.javaparser:javaparser-symbol-solver-core:3.28.0",
+        "com.github.javaparser:javaparser-symbol-solver-core:3.29.0",
         "org.ow2.asm:asm:9.9.1",
         "org.projectlombok:lombok:1.18.48",
         "org.gradle:gradle-tooling-api:8.3",

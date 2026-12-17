@@ -20,7 +20,7 @@ object Versions {
   val ghidra                 = "12.2_744c5dee92-202605281342"
   val gradleTooling          = "8.3"
   val jacksonDatabind        = "2.17.0"
-  val javaParser             = "3.28.0"
+  val javaParser             = "3.29.0"
   val jRuby                  = "9.4.15.0"
   val lombok                 = "1.18.48"
   val mavenArtifact          = "3.9.16"
