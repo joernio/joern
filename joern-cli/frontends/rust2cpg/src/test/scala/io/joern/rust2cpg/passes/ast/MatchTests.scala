@@ -733,4 +733,27 @@ class MatchTests extends Rust2CpgSuite(noSysRoot = true) {
     }
   }
 
+  "parameter shadowed by match" should {
+    val cpg = code("""
+        |fn foo(x: (i32, i32)) {
+        |  match x {
+        |  (x, y) => bar(x, y),
+        |  };
+        |}
+        |""".stripMargin)
+
+    "have correct assignments" in {
+      cpg.assignment.sortBy(_.order).code.l shouldBe List("<tmp>0 = x", "x = <tmp>0.0", "y = <tmp>0.1")
+    }
+
+    "have correct REF edges for the parameter" in {
+      cpg.method.nameExact("foo").parameter.referencingIdentifiers.inCall.code.l shouldBe List("<tmp>0 = x")
+    }
+
+    "have correct REF edges for each local" in {
+      cpg.local.nameExact("x").referencingIdentifiers.inCall.code.l shouldBe List("x = <tmp>0.0", "bar(x, y)")
+      cpg.local.nameExact("y").referencingIdentifiers.inCall.code.l shouldBe List("y = <tmp>0.1", "bar(x, y)")
+    }
+  }
+
 }
