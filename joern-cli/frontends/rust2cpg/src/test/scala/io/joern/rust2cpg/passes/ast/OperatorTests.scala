@@ -38,6 +38,30 @@ class OperatorTests extends Rust2CpgSuite(noSysRoot = true) {
     }
   }
 
+  "as expression with _" should {
+    val cpg = code("""
+        |fn foo(x: *const u8) {}
+        |fn bar(x: *const i32) {
+        | foo(x as *const _);
+        |}
+        |""".stripMargin)
+
+    "have correct call" in {
+      inside(cpg.call.nameExact(Operators.cast).l) { case cast :: Nil =>
+        cast.code shouldBe "x as *const _"
+        cast.methodFullName shouldBe Operators.cast
+        cast.typeFullName shouldBe "*const u8"
+
+        inside(cast.argument.sortBy(_.argumentIndex).l) {
+          case TypeRef(code = "*const _", typeFullName = "*const u8") ::
+              Identifier(name = "x", typeFullName = "*const i32") ::
+              Nil =>
+            succeed
+        }
+      }
+    }
+  }
+
   "a single index expression" should {
     val cpg = code("""
         |fn foo(xs: Vec<i32>, i: usize) -> i32 {

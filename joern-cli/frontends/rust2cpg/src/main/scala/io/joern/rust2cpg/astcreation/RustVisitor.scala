@@ -1486,7 +1486,7 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
   // CastExpr =
   //  AnyAttr* Expr 'as' Type
   private def visitCastExpr(castExpr: CastExpr): Ast = {
-    val typeFullName = typeFullNameForType(castExpr.typ)
+    val typeFullName = castExpr.typeFullName.getOrElse(typeFullNameForType(castExpr.typ))
     val castNode     = operatorCallNode(castExpr, code(castExpr), Operators.cast, Some(typeFullName))
     val typeRefAst   = Ast(typeRefNode(castExpr.typ, code(castExpr.typ), typeFullName))
     val exprAst      = visitExpr(castExpr.expr)
