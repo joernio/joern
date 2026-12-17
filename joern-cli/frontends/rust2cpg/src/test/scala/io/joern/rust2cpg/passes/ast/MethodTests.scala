@@ -378,6 +378,23 @@ class MethodTests extends Rust2CpgSuite(noSysRoot = true) {
     }
   }
 
+  "impl Trait parameter" should {
+    val cpg = code("""
+        |trait Foo {}
+        |trait Bar {}
+        |fn f(x: impl Foo + Bar) {}
+        |""".stripMargin)
+
+    "have correct parameter" in {
+      inside(cpg.method.nameExact("f").parameter.l) { case (param: MethodParameterIn) :: Nil =>
+        param.name shouldBe "x"
+        param.code shouldBe "x: impl Foo + Bar"
+        param.index shouldBe 1
+        param.typeFullName shouldBe "impl rust2cpgtest::Foo + rust2cpgtest::Bar"
+      }
+    }
+  }
+
   "generic fn" should {
     val cpg = code("""
         |fn id<T>(x: T) -> T {

@@ -108,6 +108,8 @@ trait RustFullNames { this: AstCreator =>
           case Some(expanded: RustNodeSyntax.Type) => typeFullNameForType(expanded)
           case _                                   => text(typ).getOrElse(Defines.Any)
         }
+      case implTraitType: RustNodeSyntax.ImplTraitType =>
+        s"impl ${implTraitType.typeBoundList.typeBound.flatMap(_.typ).map(typeFullNameForType).mkString(" + ")}"
 
       // TODO: the following are not handled yet.
       case io.joern.rust2cpg.parser.RustNodeSyntax.DynTraitType(_) =>
@@ -115,8 +117,6 @@ trait RustFullNames { this: AstCreator =>
       case io.joern.rust2cpg.parser.RustNodeSyntax.FnPtrType(_) =>
         text(typ).getOrElse(Defines.Any)
       case io.joern.rust2cpg.parser.RustNodeSyntax.ForType(_) =>
-        text(typ).getOrElse(Defines.Any)
-      case io.joern.rust2cpg.parser.RustNodeSyntax.ImplTraitType(_) =>
         text(typ).getOrElse(Defines.Any)
       case io.joern.rust2cpg.parser.RustNodeSyntax.InferType(_) =>
         // TODO(rust_ast_gen): is this typeFullName missing on purpose or by accident?

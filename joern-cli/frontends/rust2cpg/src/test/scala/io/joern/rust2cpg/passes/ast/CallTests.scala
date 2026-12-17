@@ -899,6 +899,10 @@ class CallTestsWithSysroot extends Rust2CpgSuite(noSysRoot = false) {
           succeed
       }
     }
+
+    "have correct return typeFullName" in {
+      cpg.method.nameExact("f").methodReturn.typeFullName.l shouldBe List("impl core::ops::function::Fn")
+    }
   }
 
   "call on parenthesized returned closure" should {
