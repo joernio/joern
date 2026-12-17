@@ -4,12 +4,13 @@ import io.joern.c2cpg.passes.{AstCreationPass, FunctionDeclNodePass}
 import io.joern.x2cpg.AstNodeBuilder.dependencyNode
 import io.joern.x2cpg.Ast
 import io.shiftleft.codepropertygraph.generated.EdgeTypes
-import io.shiftleft.codepropertygraph.generated.nodes.{ExpressionNew, NewCall, NewTag}
+import io.shiftleft.codepropertygraph.generated.nodes.{ExpressionNew, NewCall, NewNode, NewTag}
 import io.shiftleft.semanticcpg.language.importresolver.EvaluatedImport
 import org.eclipse.cdt.core.dom.ast.*
 import org.eclipse.cdt.core.dom.ast.c.{ICASTArrayDesignator, ICASTDesignatedInitializer, ICASTFieldDesignator}
 import org.eclipse.cdt.core.dom.ast.cpp.*
-import org.eclipse.cdt.internal.core.dom.parser.c.CASTArrayRangeDesignator
+import org.eclipse.cdt.internal.core.dom.parser.IASTInternalScope
+import org.eclipse.cdt.internal.core.dom.parser.c.{CASTArrayRangeDesignator, CVariable}
 import org.eclipse.cdt.internal.core.dom.parser.cpp.{ClassTypeHelper, CPPASTArrayRangeDesignator, ICPPEvaluation}
 
 import java.nio.file.{Path, Paths}
@@ -158,6 +159,21 @@ trait AstCreatorHelper { this: AstCreator =>
 
   protected def safeGetBinding(name: IASTName): Option[IBinding] = {
     safeCdtCall(name.resolveBinding())
+  }
+
+  protected def addCLinkageTag(node: NewNode, binding: IBinding): Unit = {
+    binding match {
+      case variable: CVariable if safeCdtCall(variable.getScope).exists {
+            case scope: IASTInternalScope => scope.getPhysicalNode.isInstanceOf[IASTTranslationUnit]
+            case _                        => false
+          } =>
+        safeCdtCall(variable.isStatic).foreach { isStatic =>
+          val tag = NewTag().name("C_LINKAGE").value(if (isStatic) "internal" else "external")
+          diffGraph.addNode(tag)
+          diffGraph.addEdge(node, tag, EdgeTypes.TAGGED_BY)
+        }
+      case _ =>
+    }
   }
 
   /** [class.virtual]/2: a function that overrides a virtual member function is itself virtual, whether or not it is

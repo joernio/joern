@@ -80,6 +80,22 @@ class EnumReferenceTests extends C2CpgSuite {
         cpg.method.nameExact("value").ast.isReturn.ast.isCall.nameExact(Operators.fieldAccess).referencedMember.l
       returnAccess shouldBe List(outer)
     }
+
+    "keep same-named enums local to their translation units" in {
+      val cpg = code("enum mode { VALUE = 1 }; int first(void) { return VALUE; }", "first.c").moreCode(
+        "enum mode { VALUE = 2 }; int second(void) { return VALUE; }",
+        "second.c"
+      )
+      val first  = cpg.member.nameExact("VALUE").codeExact("VALUE = 1").head
+      val second = cpg.member.nameExact("VALUE").codeExact("VALUE = 2").head
+
+      cpg.method.nameExact("first").ast.isCall.nameExact(Operators.fieldAccess).referencedMember.l shouldBe List(first)
+      cpg.method.nameExact("second").ast.isCall.nameExact(Operators.fieldAccess).referencedMember.l shouldBe List(
+        second
+      )
+      cpg.assignment.codeExact("VALUE = 1").argument(1).isCall.referencedMember.l shouldBe List(first)
+      cpg.assignment.codeExact("VALUE = 2").argument(1).isCall.referencedMember.l shouldBe List(second)
+    }
   }
 }
 
