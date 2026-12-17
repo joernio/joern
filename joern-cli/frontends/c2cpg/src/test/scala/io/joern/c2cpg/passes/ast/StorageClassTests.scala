@@ -2,7 +2,7 @@ package io.joern.c2cpg.passes.ast
 
 import io.joern.c2cpg.parser.FileDefaults
 import io.joern.c2cpg.testfixtures.C2CpgSuite
-import io.joern.x2cpg.Defines as X2CpgDefines
+import io.joern.c2cpg.astcreation.Defines
 import io.shiftleft.semanticcpg.language.*
 
 class StorageClassTests extends C2CpgSuite {
@@ -31,7 +31,7 @@ class StorageClassTests extends C2CpgSuite {
         .local
         .l
         .map { local =>
-          local.name -> local._tagViaTaggedByOut.nameExact(X2CpgDefines.StorageClassTag).value.l
+          local.name -> local._tagViaTaggedByOut.nameExact(Defines.StorageClassTag).value.l
         }
         .toMap
       tagged shouldBe Map(
@@ -45,7 +45,7 @@ class StorageClassTests extends C2CpgSuite {
         "r"       -> List(),
         "a"       -> List()
       )
-      cpg.local.nameExact("fileStatic")._tagViaTaggedByOut.nameExact(X2CpgDefines.StorageClassTag).l shouldBe empty
+      cpg.local.nameExact("fileStatic")._tagViaTaggedByOut.nameExact(Defines.StorageClassTag).l shouldBe empty
     }
   }
 

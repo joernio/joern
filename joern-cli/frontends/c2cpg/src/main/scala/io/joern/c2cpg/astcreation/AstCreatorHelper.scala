@@ -161,6 +161,13 @@ trait AstCreatorHelper { this: AstCreator =>
     safeCdtCall(name.resolveBinding())
   }
 
+  /** Attaches a new tag with the given name and value to `node` via a TAGGED_BY edge. */
+  protected def addTag(node: NewNode, name: String, value: String): Unit = {
+    val tag = NewTag().name(name).value(value)
+    diffGraph.addNode(tag)
+    diffGraph.addEdge(node, tag, EdgeTypes.TAGGED_BY)
+  }
+
   protected def addCLinkageTag(node: NewNode, binding: IBinding): Unit = {
     binding match {
       case variable: CVariable if safeCdtCall(variable.getScope).exists {
@@ -168,9 +175,7 @@ trait AstCreatorHelper { this: AstCreator =>
             case _                        => false
           } =>
         safeCdtCall(variable.isStatic).foreach { isStatic =>
-          val tag = NewTag().name("C_LINKAGE").value(if (isStatic) "internal" else "external")
-          diffGraph.addNode(tag)
-          diffGraph.addEdge(node, tag, EdgeTypes.TAGGED_BY)
+          addTag(node, Defines.CLinkageTag, if (isStatic) "internal" else "external")
         }
       case _ =>
     }
@@ -235,9 +240,7 @@ trait AstCreatorHelper { this: AstCreator =>
       diffGraph.addNode(dependency)
       diffGraph.addEdge(importNode, dependency, EdgeTypes.IMPORTS)
       if (include.isActive && !include.isResolved) {
-        val unresolvedTag = NewTag().name(EvaluatedImport.UNKNOWN_IMPORT).value(name)
-        diffGraph.addNode(unresolvedTag)
-        diffGraph.addEdge(importNode, unresolvedTag, EdgeTypes.TAGGED_BY)
+        addTag(importNode, EvaluatedImport.UNKNOWN_IMPORT, name)
       }
       Ast(importNode)
     }

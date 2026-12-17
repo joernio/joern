@@ -1,6 +1,6 @@
 package io.joern.c2cpg.astcreation
 
-import io.joern.x2cpg.{Ast, Defines as X2CpgDefines}
+import io.joern.x2cpg.Ast
 import io.joern.x2cpg.datastructures.Stack.*
 import io.joern.x2cpg.datastructures.VariableScopeManager
 import io.shiftleft.codepropertygraph.generated.nodes.*
@@ -94,9 +94,7 @@ trait AstForTypesCreator { this: AstCreator =>
         val member    = memberNode(declarator, name, code(declarator), tpe)
         declarator match {
           case field: IASTFieldDeclarator if field.getBitFieldSize != null =>
-            val tag = NewTag().name("BIT_FIELD").value("true")
-            diffGraph.addNode(tag)
-            diffGraph.addEdge(member, tag, EdgeTypes.TAGGED_BY)
+            addTag(member, Defines.BitFieldTag, "true")
           case _ =>
         }
         Ast(member).withChildren(accessAst ++ staticAst)
@@ -115,9 +113,7 @@ trait AstForTypesCreator { this: AstCreator =>
         binding.foreach(addCLinkageTag(node, _))
         scope.addVariable(name, node, tpe, VariableScopeManager.ScopeType.BlockScope)
         storageClassOfLocal(declaration).foreach { storageClass =>
-          val tag = NewTag().name(X2CpgDefines.StorageClassTag).value(storageClass)
-          diffGraph.addNode(tag)
-          diffGraph.addEdge(node, tag, EdgeTypes.TAGGED_BY)
+          addTag(node, Defines.StorageClassTag, storageClass)
         }
         val ast = Ast(node)
         if (binding.exists(isImmutableCVariable)) {
@@ -553,9 +549,7 @@ trait AstForTypesCreator { this: AstCreator =>
         case _                                   => None
       }
       kind.foreach { value =>
-        val tag = NewTag().name("AGGREGATE_KIND").value(value)
-        diffGraph.addNode(tag)
-        diffGraph.addEdge(typeDecl, tag, EdgeTypes.TAGGED_BY)
+        addTag(typeDecl, Defines.AggregateKindTag, value)
       }
     }
 
