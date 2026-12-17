@@ -112,9 +112,7 @@ trait MacroHandler { this: AstCreator =>
     val callNode_ =
       callNode(node, code, macroDefName, macroDefFullName, DispatchTypes.INLINED, Some(signature), Some(typeFullName))
     val macroStyle = if (macroDef.isInstanceOf[IASTPreprocessorFunctionStyleMacroDefinition]) "function" else "object"
-    val styleTag   = NewTag().name("MACRO_STYLE").value(macroStyle)
-    diffGraph.addNode(styleTag)
-    diffGraph.addEdge(callNode_, styleTag, EdgeTypes.TAGGED_BY)
+    addTag(callNode_, Defines.MacroStyleTag, macroStyle)
 
     // we stub the corresponding method manually because we want different line/column information
     // (call information from the actual AST node but the method gets the IASTPreprocessorMacroDefinition information)
