@@ -29,17 +29,35 @@ object Delombok {
 
   private val logger = LoggerFactory.getLogger(this.getClass)
 
-  private def systemJavaPath: String = {
-    sys.env
-      .get("JAVA_HOME")
-      .flatMap { javaHome =>
-        val javaExecutable = Paths.get(javaHome, "bin", "java")
+  private def javaExecutableIn(javaHome: String): Option[String] = {
+    val executableName = if (scala.util.Properties.isWin) "java.exe" else "java"
+    val javaExecutable = Paths.get(javaHome, "bin", executableName)
 
-        Option.when(Files.exists(javaExecutable) && Files.isExecutable(javaExecutable)) {
-          javaExecutable.absolutePathAsString
-        }
-      }
-      .getOrElse("java")
+    Option.when(Files.isExecutable(javaExecutable)) {
+      javaExecutable.absolutePathAsString
+    }
+  }
+
+  /** Resolves the java executable used to run delombok, in order of preference: the JVM running joern (the bundled JVM
+    * when launched through the packaged script), then `JAVA_HOME`, then `java` on the PATH.
+    */
+  private def systemJavaPath: String = {
+    val javaHomes = Seq(
+      "java.home system property" -> Option(System.getProperty("java.home")),
+      "JAVA_HOME"                 -> sys.env.get("JAVA_HOME")
+    )
+    val resolved = javaHomes.view.flatMap { case (source, javaHome) =>
+      javaHome.flatMap(javaExecutableIn).map(executable => source -> executable)
+    }.headOption
+
+    resolved match {
+      case Some((source, executable)) =>
+        logger.debug(s"Using java executable from $source for delombok: $executable")
+        executable
+      case None =>
+        logger.debug("No usable java.home or JAVA_HOME found, using `java` from the PATH for delombok")
+        "java"
+    }
   }
 
   private def delombokToTempDirCommand(
