@@ -257,6 +257,15 @@ class AstCreationPass(
             logger.debug(s"Processed ‘$relPath’")
             true
           } catch {
+            case oom: OutOfMemoryError =>
+              report.error(
+                Category.FileProcessing,
+                "Ran out of memory while processing the file",
+                Some(relPath),
+                Some(oom),
+                logger
+              )
+              false
             case s: StackOverflowError =>
               /**   - Eclipse CDT’s C/C++ type inference/analysis is heavily recursive. For certain real-world inputs
                 *     this can create extremely deep call stacks and trigger a JVM `StackOverflowError`.
