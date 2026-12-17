@@ -26,6 +26,11 @@ object Defines {
   // and C++.
   val StorageClassTag = "STORAGE_CLASS"
 
+  // Name of the tag a frontend gives the TYPE_DECL of a class for each of its virtual bases, which all paths to that
+  // base share as one subobject (C++ `struct D : virtual B`). Its value is the base's full name as it appears in the
+  // TYPE_DECL's INHERITS_FROM_TYPE_FULL_NAME.
+  val VirtualBaseTag = "VIRTUAL_BASE"
+
   // Name of the synthetic, static method that contains the initialization of member variables.
   val StaticInitMethodName = "<clinit>"
 
