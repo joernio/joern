@@ -162,11 +162,13 @@ class TaskSolver(task: ReachableByTask, context: EngineContext, sources: Set[Cfg
       table
         .get(TaskFingerprint(first.node.asInstanceOf[CfgNode], callSiteStack, callDepth, task.fingerprint.accessPath))
         .map { res =>
-          res.map { r =>
-            val stopIndex       = r.path.map(x => (x.node, x.callSiteStack)).indexOf((first.node, first.callSiteStack))
-            val pathToFirstNode = r.path.slice(0, stopIndex)
+          res.map { cachedResult =>
+            val stopIndex = cachedResult.path
+              .map(element => (element.node, element.callSiteStack))
+              .indexOf((first.node, first.callSiteStack))
+            val pathToFirstNode = cachedResult.path.slice(0, stopIndex)
             val completePath    = pathToFirstNode ++ (first +: remainder)
-            r.copy(path = Vector(completePath.head) ++ completePath.tail)
+            cachedResult.copy(path = Vector(completePath.head) ++ completePath.tail)
           }
         }
     }
