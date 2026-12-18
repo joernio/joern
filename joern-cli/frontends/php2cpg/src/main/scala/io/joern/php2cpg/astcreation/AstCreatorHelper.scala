@@ -92,9 +92,6 @@ trait AstCreatorHelper(disableFileContent: Boolean)(implicit withSchemaValidatio
   /** Resolves the class a static call is made on. The keywords `self` and `parent` are replaced by the enclosing class
     * and by the class it extends, both by their full names. Any other name is returned as is, and so is `parent`
     * outside of a class with a parent. Only `self` outside of a class is not resolved.
-    *
-    * Note that `parent::foo()` is lowered as a static call on the parent class. This is not accurate: it is an instance
-    * call on `$this` that is dispatched statically to the parent class.
     */
   protected def resolveStaticReceiver(name: String): Option[String] = name match {
     case NameConstants.Self =>

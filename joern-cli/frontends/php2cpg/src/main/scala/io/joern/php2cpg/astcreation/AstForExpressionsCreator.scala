@@ -144,12 +144,27 @@ trait AstForExpressionsCreator(implicit withSchemaValidation: ValidationMode) { 
 
     val callRoot = callNode(call, code, name, fullName, dispatchType, None, Some(Defines.Any), staticReceiver)
 
+    val implicitBase = for {
+      target <- call.target.collect {
+        case target: PhpNameExpr if target.name == NameConstants.Self || target.name == NameConstants.Parent => target
+      }
+      thisParam <- scope.lookupVariableInCurrentMethod(NameConstants.This).collect {
+        case param: NewMethodParameterIn if param.index == 0 => param
+      }
+      if !staticReceiver.flatMap(scope.isStaticMethod(_, name)).contains(true)
+    } yield {
+      val receiver = thisIdentifier(target)
+        .typeFullName(thisParam.typeFullName)
+        .dynamicTypeHintFullName(thisParam.dynamicTypeHintFullName)
+      astForIdentifierWithLocalRef(receiver, thisParam)
+    }
+
     // Expression targets (e.g. the `self::$client` in `self::$client::$method(...)`) are attached as
     // the base so that they are not lost. Plain name targets (e.g. `Foo::`) are represented by the
     // static receiver property instead.
     val baseAst = targetAst.filter(_ => !call.target.exists(_.isInstanceOf[PhpNameExpr]))
 
-    callAst(callRoot, arguments, base = baseAst)
+    callAst(callRoot, arguments, base = implicitBase.orElse(baseAst))
   }
 
   protected def simpleAssignAst(origin: PhpNode, target: Ast, source: Ast): Ast = {
