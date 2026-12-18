@@ -58,6 +58,7 @@ trait TypeNameProvider { this: AstCreator =>
   private def parentDeclaratorAt(node: IASTNode, index: Int): Option[IASTDeclarator] =
     node.getParent match {
       case declaration: IASTSimpleDeclaration => declaratorAt(declaration, index)
+      case typeId: IASTTypeId                 => Option(typeId.getAbstractDeclarator)
       case _                                  => None
     }
 
@@ -412,6 +413,7 @@ trait TypeNameProvider { this: AstCreator =>
       .map {
         case r: ICPPASTReferenceOperator if r.isRValueReference => "&&"
         case _: ICPPASTReferenceOperator                        => "&"
+        case pointer: IASTPointer if pointer.isVolatile         => "* volatile "
         case _: IASTPointer                                     => "*"
       }
       .mkString("")

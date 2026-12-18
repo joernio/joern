@@ -85,7 +85,7 @@ class NoExceptTests extends AstC2CpgSuite(".cpp") {
       cpg.call.nameExact(Defines.OperatorUnknown).l shouldBe empty
     }
 
-    "not change the type of the other unary operators" in {
+    "expose CDT expression types for unary operators besides noexcept" in {
       val cpg = code("""
          |void foo(int x) {
          |  int a = -x;
@@ -93,9 +93,9 @@ class NoExceptTests extends AstC2CpgSuite(".cpp") {
          |  int* c = &x;
          |}
          |""".stripMargin)
-      cpg.call.nameExact(Operators.minus).typeFullName.l shouldBe List(Defines.Any)
-      cpg.call.nameExact(Operators.sizeOf).typeFullName.l shouldBe List(Defines.Any)
-      cpg.call.nameExact(Operators.addressOf).typeFullName.l shouldBe List(Defines.Any)
+      cpg.call.nameExact(Operators.minus).typeFullName.l shouldBe List("int")
+      cpg.call.nameExact(Operators.sizeOf).typeFullName.l shouldBe List("unsigned long")
+      cpg.call.nameExact(Operators.addressOf).typeFullName.l shouldBe List("int*")
     }
 
   }

@@ -78,6 +78,10 @@ trait AstForFunctionsCreator { this: AstCreator =>
         )
         registerMethodDeclaration(fullName, methodInfo)
         Ast()
+      case Some(field: IField) =>
+        val name = shortName(funcDecl)
+        val tpe  = safeCdtCall(safeGetType(field.getType)).getOrElse(Defines.Any)
+        Ast(memberNode(funcDecl, name, code(funcDecl.getParent), registerType(tpe)))
       case Some(variable: (CVariable | CPPVariable)) =>
         val name       = shortName(funcDecl)
         val tpe        = safeCdtCall(safeGetType(variable.getType)).getOrElse(Defines.Any)
@@ -85,14 +89,6 @@ trait AstForFunctionsCreator { this: AstCreator =>
         val node       = localNode(funcDecl, name, codeString, registerType(tpe))
         scope.addVariable(name, node, tpe, VariableScopeManager.ScopeType.BlockScope)
         Ast(node)
-      case Some(field: IField) =>
-        // TODO create a member for the field
-        // We get here a least for function pointer member declarations in classes like:
-        // class A {
-        //   public:
-        //     void (*foo)(int);
-        // };
-        Ast()
       case Some(typeDef: ITypedef) =>
         // TODO handle typeDecl for now we just ignore this.
         Ast()
