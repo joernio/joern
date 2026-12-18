@@ -16,7 +16,7 @@ object SecureXmlParsing {
       spf.setNamespaceAware(false)
       spf.setXIncludeAware(false)
       spf.setFeature("http://xml.org/sax/features/validation", false)
-      spf.setFeature("http://apache.org/xml/features/disallow-doctype-decl", false)
+      spf.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
       spf.setFeature("http://apache.org/xml/features/nonvalidating/load-dtd-grammar", false)
       spf.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
       spf.setFeature("http://xml.org/sax/features/external-parameter-entities", false)
