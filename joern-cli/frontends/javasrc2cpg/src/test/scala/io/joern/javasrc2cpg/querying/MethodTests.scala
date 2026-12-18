@@ -3,7 +3,7 @@ package io.joern.javasrc2cpg.querying
 import io.joern.javasrc2cpg.testfixtures.JavaSrcCode2CpgFixture
 import io.shiftleft.semanticcpg.language.*
 
-import java.io.File
+import java.nio.file.Paths
 
 class MethodTests extends JavaSrcCode2CpgFixture {
 
@@ -215,7 +215,7 @@ class StaticInitializerMethodTests extends JavaSrcCode2CpgFixture {
 
   "set filename and line information on the static constructor" in {
     val List(clinit) = cpg.typeDecl.nameExact("A").method.nameExact(io.joern.x2cpg.Defines.StaticInitMethodName).l
-    clinit.filename shouldBe "p/A.java"
+    clinit.filename shouldBe Paths.get("p", "A.java").toString
     clinit.lineNumber shouldBe Some(4)
   }
 }
