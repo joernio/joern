@@ -1,16 +1,27 @@
 package io.joern.kotlin2cpg.dependency
 
 import io.joern.kotlin2cpg.{Config, Kotlin2Cpg, Main}
+import io.joern.x2cpg.testfixtures.GradleResolutionRetry.retryOnGradleFailure
+import io.joern.x2cpg.testfixtures.RetryableAssertion.{NetworkRetryConfig, RetryConfig}
 import io.joern.x2cpg.utils.JoernRunfilesLocator
+import io.shiftleft.codepropertygraph.generated.Cpg
 import io.shiftleft.semanticcpg.language.*
 import io.shiftleft.utils.ProjectRoot
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
 
 import java.nio.file.{Path, Paths}
-import scala.util.{Failure, Success}
+import scala.util.{Failure, Success, Try}
 
 class DependencyResolverV2Tests extends AnyWordSpec with Matchers {
+
+  private implicit val retryConfig: RetryConfig = NetworkRetryConfig
+
+  /** Resolving the dependencies downloads from the network, which can fail transiently. The resolver does not throw in
+    * that case but reports a problem and carries on without sources, so we retry based on the problems.
+    */
+  private def createCpgWithRetries(config: Config): Try[Cpg] =
+    retryOnGradleFailure(report => Kotlin2Cpg().createCpg(config, report))
 
   "kotlin2cpg when using the dependency fetcher V2" when {
 
@@ -32,7 +43,7 @@ class DependencyResolverV2Tests extends AnyWordSpec with Matchers {
         val config         =
           Config().withDownloadDependencies(true).withEnableDependencyResolverV2(true).withInputPath(subprojectPath)
 
-        Kotlin2Cpg().createCpg(config) match {
+        createCpgWithRetries(config) match {
           case Success(cpg) =>
             cpg.file.name.map(Path.of(_)).toSet shouldBe Set(
               "src/main/kotlin/com/example/core/lib/CoreLib.kt",
@@ -49,7 +60,7 @@ class DependencyResolverV2Tests extends AnyWordSpec with Matchers {
         val config         =
           Config().withDownloadDependencies(true).withEnableDependencyResolverV2(true).withInputPath(subprojectPath)
 
-        Kotlin2Cpg().createCpg(config) match {
+        createCpgWithRetries(config) match {
           case Success(cpg) =>
             cpg.file.name.map(Path.of(_)).toSet shouldBe Set(
               "lib/src/main/kotlin/com/example/core/lib/CoreLib.kt",
@@ -74,7 +85,7 @@ class DependencyResolverV2Tests extends AnyWordSpec with Matchers {
         val config         =
           Config().withDownloadDependencies(true).withEnableDependencyResolverV2(true).withInputPath(subprojectPath)
 
-        Kotlin2Cpg().createCpg(config) match {
+        createCpgWithRetries(config) match {
           case Success(cpg) =>
             cpg.file.name.map(Path.of(_)).toSet shouldBe Set(
               "src/main/kotlin/com/example/client/Client.kt",
