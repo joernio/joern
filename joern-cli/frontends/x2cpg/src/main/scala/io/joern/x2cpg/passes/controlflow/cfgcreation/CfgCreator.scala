@@ -40,9 +40,12 @@ import java.util.concurrent.ConcurrentHashMap
   * not yet know where it should lead. We refer to the set of nodes of the control flow graph with outgoing edges for
   * which the destination node is yet to be determined as the "fringe" of the control flow graph.
   */
-class CfgCreator(entryNode: Method, diffGraph: DiffGraphBuilder, forExecution: Boolean) {
+class CfgCreator(entryNode: Method, diffGraph: DiffGraphBuilder, forExecution: Boolean, modeled: Call => Boolean) {
 
-  def this(entryNode: Method, diffGraph: DiffGraphBuilder) = this(entryNode, diffGraph, false)
+  def this(entryNode: Method, diffGraph: DiffGraphBuilder) = this(entryNode, diffGraph, false, _ => false)
+
+  def this(entryNode: Method, diffGraph: DiffGraphBuilder, forExecution: Boolean) =
+    this(entryNode, diffGraph, forExecution, _ => false)
 
   import io.joern.x2cpg.passes.controlflow.cfgcreation.Cfg.*
   import io.joern.x2cpg.passes.controlflow.cfgcreation.CfgCreator.*
@@ -114,6 +117,12 @@ class CfgCreator(entryNode: Method, diffGraph: DiffGraphBuilder, forExecution: B
         cfgForReturn(ret, inheritFringe = true)
       case ret: Return =>
         cfgForReturn(ret)
+      case call: Call if forExecution && modeled(call) =>
+        call.argument.toVector
+          .sortBy(_.argumentIndex)
+          .map(cfgFor)
+          .reduceOption((accumCfg, nextCfg) => accumCfg ++ nextCfg)
+          .getOrElse(Cfg.empty) ++ cfgForSingleNode(call)
       case call: Call if call.name == Operators.logicalAnd =>
         cfgForAndExpression(call)
       case call: Call if call.name == Operators.logicalOr =>
