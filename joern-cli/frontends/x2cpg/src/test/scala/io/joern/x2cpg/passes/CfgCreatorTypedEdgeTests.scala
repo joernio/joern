@@ -47,7 +47,8 @@ class CfgCreatorTypedEdgeTests extends AnyWordSpec with Matchers {
       edge(parent, value, EdgeTypes.CONDITION)
     }
 
-    def cfg(forExecution: Boolean = false): Cfg = new CfgCreator(method, Cpg.newDiffGraphBuilder, forExecution).build()
+    def cfg(forExecution: Boolean = false, modeled: Call => Boolean = _ => false): Cfg =
+      new CfgCreator(method, Cpg.newDiffGraphBuilder, forExecution, modeled).build()
 
     def edges: Set[(String, String, CfgEdgeType)] =
       cfg().edges.map(edge => (edge.src.code, edge.dst.code, edge.edgeType)).toSet
@@ -60,108 +61,108 @@ class CfgCreatorTypedEdgeTests extends AnyWordSpec with Matchers {
   }
 
   "CfgCreator.build" should {
-    "expose conditional branch types without persisting edges" in withFixture { f =>
-      val statement = f.control(ControlStructureTypes.IF)
-      val condition = f.literal("condition")
-      val yes       = f.call("yes", 2)
-      val no        = f.call("no", 3)
-      val after     = f.call("after", 2)
-      f.ast(f.block, statement, after)
-      f.condition(statement, condition)
-      f.ast(statement, yes, no)
-      f.edge(statement, yes, EdgeTypes.TRUE_BODY)
-      f.edge(statement, no, EdgeTypes.FALSE_BODY)
+    "expose conditional branch types without persisting edges" in withFixture { fixture =>
+      val statement = fixture.control(ControlStructureTypes.IF)
+      val condition = fixture.literal("condition")
+      val yes       = fixture.call("yes", 2)
+      val no        = fixture.call("no", 3)
+      val after     = fixture.call("after", 2)
+      fixture.ast(fixture.block, statement, after)
+      fixture.condition(statement, condition)
+      fixture.ast(statement, yes, no)
+      fixture.edge(statement, yes, EdgeTypes.TRUE_BODY)
+      fixture.edge(statement, no, EdgeTypes.FALSE_BODY)
 
-      f.edges should contain allOf (
+      fixture.edges should contain allOf (
         ("condition", "yes", TrueEdge),
         ("condition", "no", FalseEdge),
         ("yes", "after", AlwaysEdge),
         ("no", "after", AlwaysEdge)
       )
-      f.method.out(EdgeTypes.CFG).toList shouldBe empty
+      fixture.method.out(EdgeTypes.CFG).toList shouldBe empty
     }
 
-    "preserve the condition on an empty if branch" in withFixture { f =>
-      val statement = f.control(ControlStructureTypes.IF)
-      val condition = f.literal("condition")
-      val yes       = f.call("yes", 2)
-      val after     = f.call("after", 2)
-      f.ast(f.block, statement, after)
-      f.condition(statement, condition)
-      f.ast(statement, yes)
-      f.edge(statement, yes, EdgeTypes.TRUE_BODY)
+    "preserve the condition on an empty if branch" in withFixture { fixture =>
+      val statement = fixture.control(ControlStructureTypes.IF)
+      val condition = fixture.literal("condition")
+      val yes       = fixture.call("yes", 2)
+      val after     = fixture.call("after", 2)
+      fixture.ast(fixture.block, statement, after)
+      fixture.condition(statement, condition)
+      fixture.ast(statement, yes)
+      fixture.edge(statement, yes, EdgeTypes.TRUE_BODY)
 
-      f.edges should contain allOf (
+      fixture.edges should contain allOf (
         ("condition", "yes", TrueEdge),
         ("condition", "after", FalseEdge),
         ("yes", "after", AlwaysEdge)
       )
     }
 
-    "mark both outcomes of a while condition" in withFixture { f =>
-      val statement = f.control(ControlStructureTypes.WHILE)
-      val condition = f.literal("condition")
-      val body      = f.call("body")
-      val after     = f.call("after", 2)
-      f.ast(f.block, statement, after)
-      f.condition(statement, condition)
-      f.body(statement, body)
+    "mark both outcomes of a while condition" in withFixture { fixture =>
+      val statement = fixture.control(ControlStructureTypes.WHILE)
+      val condition = fixture.literal("condition")
+      val body      = fixture.call("body")
+      val after     = fixture.call("after", 2)
+      fixture.ast(fixture.block, statement, after)
+      fixture.condition(statement, condition)
+      fixture.body(statement, body)
 
-      f.edges should contain allOf (
+      fixture.edges should contain allOf (
         ("condition", "body", TrueEdge),
         ("body", "condition", AlwaysEdge),
         ("condition", "after", FalseEdge)
       )
     }
 
-    "retain an empty while body's true self loop" in withFixture { f =>
-      val statement = f.control(ControlStructureTypes.WHILE)
-      val condition = f.literal("condition")
-      val after     = f.call("after", 2)
-      f.ast(f.block, statement, after)
-      f.condition(statement, condition)
-      f.body(statement)
+    "retain an empty while body's true self loop" in withFixture { fixture =>
+      val statement = fixture.control(ControlStructureTypes.WHILE)
+      val condition = fixture.literal("condition")
+      val after     = fixture.call("after", 2)
+      fixture.ast(fixture.block, statement, after)
+      fixture.condition(statement, condition)
+      fixture.body(statement)
 
-      f.edges should contain allOf (("condition", "condition", TrueEdge), ("condition", "after", FalseEdge))
+      fixture.edges should contain allOf (("condition", "condition", TrueEdge), ("condition", "after", FalseEdge))
     }
 
-    "enter a while else block only when the condition is false" in withFixture { f =>
-      val statement = f.control(ControlStructureTypes.WHILE)
-      val condition = f.literal("condition")
-      val body      = f.call("body")
-      val leave     = f.control(ControlStructureTypes.BREAK, 2)
-      val otherwise = f.call("otherwise", 3)
-      val after     = f.call("after", 2)
-      f.ast(f.block, statement, after)
-      f.condition(statement, condition)
-      f.body(statement, body, leave)
-      f.ast(statement, otherwise)
-      f.edge(statement, otherwise, EdgeTypes.FALSE_BODY)
+    "enter a while else block only when the condition is false" in withFixture { fixture =>
+      val statement = fixture.control(ControlStructureTypes.WHILE)
+      val condition = fixture.literal("condition")
+      val body      = fixture.call("body")
+      val leave     = fixture.control(ControlStructureTypes.BREAK, 2)
+      val otherwise = fixture.call("otherwise", 3)
+      val after     = fixture.call("after", 2)
+      fixture.ast(fixture.block, statement, after)
+      fixture.condition(statement, condition)
+      fixture.body(statement, body, leave)
+      fixture.ast(statement, otherwise)
+      fixture.edge(statement, otherwise, EdgeTypes.FALSE_BODY)
 
-      f.edges should contain allOf (
+      fixture.edges should contain allOf (
         ("condition", "body", TrueEdge),
         ("condition", "otherwise", FalseEdge),
         ("BREAK", "after", AlwaysEdge),
         ("otherwise", "after", AlwaysEdge)
       )
-      f.edges should not contain (("body", "otherwise", AlwaysEdge))
-      f.edges should not contain (("BREAK", "otherwise", AlwaysEdge))
-      f.edges should not contain (("condition", "after", FalseEdge))
+      fixture.edges should not contain (("body", "otherwise", AlwaysEdge))
+      fixture.edges should not contain (("BREAK", "otherwise", AlwaysEdge))
+      fixture.edges should not contain (("condition", "after", FalseEdge))
     }
 
     "mark logical short circuit and evaluated right operands separately" in {
       List((Operators.logicalAnd, TrueEdge, FalseEdge), (Operators.logicalOr, FalseEdge, TrueEdge)).foreach {
         case (operator, evaluateRight, bypassRight) =>
-          withFixture { f =>
-            val expression = f.graph.addNode(NewCall().name(operator).code("expression").order(1))
-            val left       = f.graph.addNode(NewCall().name("left").code("left").order(1).argumentIndex(1))
-            val right      = f.graph.addNode(NewCall().name("right").code("right").order(2).argumentIndex(2))
-            f.ast(f.block, expression)
-            f.ast(expression, left, right)
-            f.edge(expression, left, EdgeTypes.ARGUMENT)
-            f.edge(expression, right, EdgeTypes.ARGUMENT)
+          withFixture { fixture =>
+            val expression = fixture.graph.addNode(NewCall().name(operator).code("expression").order(1))
+            val left       = fixture.graph.addNode(NewCall().name("left").code("left").order(1).argumentIndex(1))
+            val right      = fixture.graph.addNode(NewCall().name("right").code("right").order(2).argumentIndex(2))
+            fixture.ast(fixture.block, expression)
+            fixture.ast(expression, left, right)
+            fixture.edge(expression, left, EdgeTypes.ARGUMENT)
+            fixture.edge(expression, right, EdgeTypes.ARGUMENT)
 
-            f.edges should contain allOf (
+            fixture.edges should contain allOf (
               ("left", "right", evaluateRight),
               ("left", "expression", bypassRight),
               ("right", "expression", AlwaysEdge)
@@ -170,16 +171,16 @@ class CfgCreatorTypedEdgeTests extends AnyWordSpec with Matchers {
       }
     }
 
-    "retain typed alternatives in conditional expressions" in withFixture { f =>
-      val expression = f.graph.addNode(NewCall().name(Operators.conditional).code("conditional").order(1))
-      val condition  = f.graph.addNode(NewLiteral().code("condition").order(1).argumentIndex(1))
-      val yes        = f.graph.addNode(NewCall().name("yes").code("yes").order(2).argumentIndex(2))
-      val no         = f.graph.addNode(NewCall().name("no").code("no").order(3).argumentIndex(3))
-      f.ast(f.block, expression)
-      f.ast(expression, condition, yes, no)
-      List(condition, yes, no).foreach(f.edge(expression, _, EdgeTypes.ARGUMENT))
+    "retain typed alternatives in conditional expressions" in withFixture { fixture =>
+      val expression = fixture.graph.addNode(NewCall().name(Operators.conditional).code("conditional").order(1))
+      val condition  = fixture.graph.addNode(NewLiteral().code("condition").order(1).argumentIndex(1))
+      val yes        = fixture.graph.addNode(NewCall().name("yes").code("yes").order(2).argumentIndex(2))
+      val no         = fixture.graph.addNode(NewCall().name("no").code("no").order(3).argumentIndex(3))
+      fixture.ast(fixture.block, expression)
+      fixture.ast(expression, condition, yes, no)
+      List(condition, yes, no).foreach(fixture.edge(expression, _, EdgeTypes.ARGUMENT))
 
-      f.edges should contain allOf (
+      fixture.edges should contain allOf (
         ("condition", "yes", TrueEdge),
         ("condition", "no", FalseEdge),
         ("yes", "conditional", AlwaysEdge),
@@ -187,55 +188,55 @@ class CfgCreatorTypedEdgeTests extends AnyWordSpec with Matchers {
       )
     }
 
-    "retain switch case dispatch, fallthrough and default" in withFixture { f =>
-      val statement   = f.control(ControlStructureTypes.SWITCH)
-      val condition   = f.literal("condition")
-      val first       = f.graph.addNode(NewJumpTarget().name("case 1").code("case 1").order(1))
-      val firstBody   = f.call("first", 2)
-      val default     = f.graph.addNode(NewJumpTarget().name("default").code("default").order(3))
-      val defaultBody = f.call("defaultBody", 4)
-      val after       = f.call("after", 2)
-      f.ast(f.block, statement, after)
-      f.condition(statement, condition)
-      f.body(statement, first, firstBody, default, defaultBody)
+    "retain switch case dispatch, fallthrough and default" in withFixture { fixture =>
+      val statement   = fixture.control(ControlStructureTypes.SWITCH)
+      val condition   = fixture.literal("condition")
+      val first       = fixture.graph.addNode(NewJumpTarget().name("case 1").code("case 1").order(1))
+      val firstBody   = fixture.call("first", 2)
+      val default     = fixture.graph.addNode(NewJumpTarget().name("default").code("default").order(3))
+      val defaultBody = fixture.call("defaultBody", 4)
+      val after       = fixture.call("after", 2)
+      fixture.ast(fixture.block, statement, after)
+      fixture.condition(statement, condition)
+      fixture.body(statement, first, firstBody, default, defaultBody)
 
-      f.edges should contain allOf (
+      fixture.edges should contain allOf (
         ("condition", "case 1", CaseEdge),
         ("condition", "default", CaseEdge),
         ("first", "default", AlwaysEdge),
         ("defaultBody", "after", AlwaysEdge)
       )
-      f.edges should not contain (("condition", "after", FalseEdge))
+      fixture.edges should not contain (("condition", "after", FalseEdge))
     }
 
-    "retain the unmatched outcome of a switch without default" in withFixture { f =>
-      val statement = f.control(ControlStructureTypes.SWITCH)
-      val condition = f.literal("condition")
-      val first     = f.graph.addNode(NewJumpTarget().name("case 1").code("case 1").order(1))
-      val firstBody = f.call("first", 2)
-      val after     = f.call("after", 2)
-      f.ast(f.block, statement, after)
-      f.condition(statement, condition)
-      f.body(statement, first, firstBody)
+    "retain the unmatched outcome of a switch without default" in withFixture { fixture =>
+      val statement = fixture.control(ControlStructureTypes.SWITCH)
+      val condition = fixture.literal("condition")
+      val first     = fixture.graph.addNode(NewJumpTarget().name("case 1").code("case 1").order(1))
+      val firstBody = fixture.call("first", 2)
+      val after     = fixture.call("after", 2)
+      fixture.ast(fixture.block, statement, after)
+      fixture.condition(statement, condition)
+      fixture.body(statement, first, firstBody)
 
-      f.edges should contain allOf (("condition", "case 1", CaseEdge), ("condition", "after", FalseEdge))
+      fixture.edges should contain allOf (("condition", "case 1", CaseEdge), ("condition", "after", FalseEdge))
     }
 
-    "preserve for condition and update edges" in withFixture { f =>
-      val statement = f.control(ControlStructureTypes.FOR)
-      val init      = f.call("init", 1)
-      val condition = f.literal("condition", 2)
-      val update    = f.call("update", 3)
-      val body      = f.call("body", 4)
-      val after     = f.call("after", 2)
-      f.ast(f.block, statement, after)
-      f.ast(statement, init, condition, update, body)
-      f.edge(statement, init, EdgeTypes.FOR_INIT)
-      f.edge(statement, condition, EdgeTypes.CONDITION)
-      f.edge(statement, update, EdgeTypes.FOR_UPDATE)
-      f.edge(statement, body, EdgeTypes.FOR_BODY)
+    "preserve for condition and update edges" in withFixture { fixture =>
+      val statement = fixture.control(ControlStructureTypes.FOR)
+      val init      = fixture.call("init", 1)
+      val condition = fixture.literal("condition", 2)
+      val update    = fixture.call("update", 3)
+      val body      = fixture.call("body", 4)
+      val after     = fixture.call("after", 2)
+      fixture.ast(fixture.block, statement, after)
+      fixture.ast(statement, init, condition, update, body)
+      fixture.edge(statement, init, EdgeTypes.FOR_INIT)
+      fixture.edge(statement, condition, EdgeTypes.CONDITION)
+      fixture.edge(statement, update, EdgeTypes.FOR_UPDATE)
+      fixture.edge(statement, body, EdgeTypes.FOR_BODY)
 
-      f.edges should contain allOf (
+      fixture.edges should contain allOf (
         ("init", "condition", AlwaysEdge),
         ("condition", "body", TrueEdge),
         ("body", "update", AlwaysEdge),
@@ -244,86 +245,159 @@ class CfgCreatorTypedEdgeTests extends AnyWordSpec with Matchers {
       )
     }
 
-    "retain an empty for body's true self loop" in withFixture { f =>
-      val statement = f.control(ControlStructureTypes.FOR)
-      val condition = f.literal("condition", 2)
-      val after     = f.call("after", 2)
-      f.ast(f.block, statement, after)
-      f.condition(statement, condition)
+    "retain an empty for body's true self loop" in withFixture { fixture =>
+      val statement = fixture.control(ControlStructureTypes.FOR)
+      val condition = fixture.literal("condition", 2)
+      val after     = fixture.call("after", 2)
+      fixture.ast(fixture.block, statement, after)
+      fixture.condition(statement, condition)
 
-      f.edges should contain allOf (("condition", "condition", TrueEdge), ("condition", "after", FalseEdge))
+      fixture.edges should contain allOf (("condition", "condition", TrueEdge), ("condition", "after", FalseEdge))
     }
 
-    "retain infinite empty loops in the execution CFG" in withFixture { f =>
-      val statement = f.control(ControlStructureTypes.FOR)
-      val after     = f.call("after", 2)
-      f.ast(f.block, statement, after)
+    "retain infinite empty loops in the execution CFG" in withFixture { fixture =>
+      val statement = fixture.control(ControlStructureTypes.FOR)
+      val after     = fixture.call("after", 2)
+      fixture.ast(fixture.block, statement, after)
 
-      f.edges should contain(("method", "after", AlwaysEdge))
-      val executionEdges = f.cfg(forExecution = true).edges.map(edge => (edge.src.code, edge.dst.code, edge.edgeType))
+      fixture.edges should contain(("method", "after", AlwaysEdge))
+      val executionEdges =
+        fixture.cfg(forExecution = true).edges.map(edge => (edge.src.code, edge.dst.code, edge.edgeType))
       executionEdges should contain allOf (("method", "FOR", AlwaysEdge), ("FOR", "FOR", AlwaysEdge))
       executionEdges should not contain (("FOR", "after", AlwaysEdge))
       executionEdges should not contain (("method", "after", AlwaysEdge))
     }
 
-    "retain an empty do body's true self loop" in withFixture { f =>
-      val statement = f.control(ControlStructureTypes.DO)
-      val condition = f.literal("condition", 2)
-      val body      = f.graph.addNode(NewBlock().code("doBody").order(1))
-      val after     = f.call("after", 2)
-      f.ast(f.block, statement, after)
-      f.ast(statement, body)
-      f.edge(statement, body, EdgeTypes.DO_BODY)
-      f.condition(statement, condition)
+    "retain an empty do body's true self loop" in withFixture { fixture =>
+      val statement = fixture.control(ControlStructureTypes.DO)
+      val condition = fixture.literal("condition", 2)
+      val body      = fixture.graph.addNode(NewBlock().code("doBody").order(1))
+      val after     = fixture.call("after", 2)
+      fixture.ast(fixture.block, statement, after)
+      fixture.ast(statement, body)
+      fixture.edge(statement, body, EdgeTypes.DO_BODY)
+      fixture.condition(statement, condition)
 
-      f.edges should contain allOf (("condition", "condition", TrueEdge), ("condition", "after", FalseEdge))
+      fixture.edges should contain allOf (("condition", "condition", TrueEdge), ("condition", "after", FalseEdge))
     }
 
-    "execute macro expansions without the persisted provenance shortcut" in withFixture { f =>
+    "execute macro expansions without the persisted provenance shortcut" in withFixture { fixture =>
       val macroCall =
-        f.graph.addNode(NewCall().name("macro").code("macro").dispatchType(DispatchTypes.INLINED).order(1))
-      val argument  = f.graph.addNode(NewLiteral().code("argument").order(1).argumentIndex(1))
-      val expansion = f.graph.addNode(NewBlock().code("expansion").order(2))
-      val operation = f.call("operation")
-      val after     = f.call("after", 2)
-      f.ast(f.block, macroCall, after)
-      f.ast(macroCall, argument, expansion)
-      f.ast(expansion, operation)
-      f.edge(macroCall, argument, EdgeTypes.ARGUMENT)
+        fixture.graph.addNode(NewCall().name("macro").code("macro").dispatchType(DispatchTypes.INLINED).order(1))
+      val argument  = fixture.graph.addNode(NewLiteral().code("argument").order(1).argumentIndex(1))
+      val expansion = fixture.graph.addNode(NewBlock().code("expansion").order(2))
+      val operation = fixture.call("operation")
+      val after     = fixture.call("after", 2)
+      fixture.ast(fixture.block, macroCall, after)
+      fixture.ast(macroCall, argument, expansion)
+      fixture.ast(expansion, operation)
+      fixture.edge(macroCall, argument, EdgeTypes.ARGUMENT)
 
-      f.edges should contain allOf (
+      fixture.edges should contain allOf (
         ("macro", "operation", AlwaysEdge),
         ("macro", "after", AlwaysEdge),
         ("operation", "after", AlwaysEdge)
       )
-      val executionEdges = f.cfg(forExecution = true).edges.map(edge => (edge.src.code, edge.dst.code, edge.edgeType))
+      val executionEdges =
+        fixture.cfg(forExecution = true).edges.map(edge => (edge.src.code, edge.dst.code, edge.edgeType))
       executionEdges should contain allOf (("macro", "operation", AlwaysEdge), ("operation", "after", AlwaysEdge))
       executionEdges should not contain (("macro", "after", AlwaysEdge))
     }
 
-    "execute macro arguments through the expansion without evaluating their clones" in withFixture { f =>
+    "execute macro arguments through the expansion without evaluating their clones" in withFixture { fixture =>
       val macroCall =
-        f.graph.addNode(NewCall().name("macro").code("macro").dispatchType(DispatchTypes.INLINED).order(1))
-      val argument  = f.graph.addNode(NewCall().name("argumentEffect").code("argumentEffect").order(1).argumentIndex(1))
-      val expansion = f.graph.addNode(NewBlock().code("expansion").order(2))
-      val operation = f.call("expandedEffect")
-      f.ast(f.block, macroCall)
-      f.ast(macroCall, argument, expansion)
-      f.ast(expansion, operation)
-      f.edge(macroCall, argument, EdgeTypes.ARGUMENT)
+        fixture.graph.addNode(NewCall().name("macro").code("macro").dispatchType(DispatchTypes.INLINED).order(1))
+      val argument =
+        fixture.graph.addNode(NewCall().name("argumentEffect").code("argumentEffect").order(1).argumentIndex(1))
+      val expansion = fixture.graph.addNode(NewBlock().code("expansion").order(2))
+      val operation = fixture.call("expandedEffect")
+      fixture.ast(fixture.block, macroCall)
+      fixture.ast(macroCall, argument, expansion)
+      fixture.ast(expansion, operation)
+      fixture.edge(macroCall, argument, EdgeTypes.ARGUMENT)
 
-      f.edges should contain allOf (
+      fixture.edges should contain allOf (
         ("method", "argumentEffect", AlwaysEdge),
         ("argumentEffect", "macro", AlwaysEdge),
         ("macro", "expandedEffect", AlwaysEdge)
       )
-      val execution = f.cfg(forExecution = true)
-      execution.entryNode shouldBe Some(f.method)
+      val execution = fixture.cfg(forExecution = true)
+      execution.entryNode shouldBe Some(fixture.method)
       execution.edges.map(edge => (edge.src.code, edge.dst.code, edge.edgeType)) should contain allOf (
         ("method", "macro", AlwaysEdge),
         ("macro", "expandedEffect", AlwaysEdge)
       )
       execution.edges.exists(edge => edge.src == argument || edge.dst == argument) shouldBe false
+    }
+
+    "evaluate modeled calls in argument index order without callee expansion" in withFixture { fixture =>
+      val modeledCall =
+        fixture.graph.addNode(NewCall().name("modeled").code("modeled").order(1))
+      val secondInAst =
+        fixture.graph.addNode(NewLiteral().code("second").order(2).argumentIndex(2))
+      val firstInAst =
+        fixture.graph.addNode(NewLiteral().code("first").order(1).argumentIndex(1))
+      val calleeBody = fixture.call("calleeBody", 2)
+      fixture.ast(fixture.block, modeledCall, calleeBody)
+      fixture.ast(modeledCall, firstInAst, secondInAst)
+      fixture.edge(modeledCall, firstInAst, EdgeTypes.ARGUMENT)
+      fixture.edge(modeledCall, secondInAst, EdgeTypes.ARGUMENT)
+
+      val modeledPredicate: Call => Boolean = call => call.name == "modeled"
+      val execution                         = fixture.cfg(forExecution = true, modeled = modeledPredicate)
+      val edgeTriples                       =
+        execution.edges.map(edge => (edge.src.code, edge.dst.code, edge.edgeType)).toSet
+
+      edgeTriples should contain allOf (
+        ("method", "first", AlwaysEdge),
+        ("first", "second", AlwaysEdge),
+        ("second", "modeled", AlwaysEdge),
+        ("modeled", "calleeBody", AlwaysEdge),
+        ("calleeBody", "exit", AlwaysEdge)
+      )
+      def successors(code: String): List[String] =
+        execution.edges.filter(_.src.code == code).map(_.dst.code)
+      successors("method") shouldBe List("first")
+      successors("first") shouldBe List("second")
+      successors("second") shouldBe List("modeled")
+    }
+
+    "route explicitly modeled inlined calls through arguments instead of expansion bodies" in withFixture { fixture =>
+      val macroCall =
+        fixture.graph.addNode(NewCall().name("macro").code("macro").dispatchType(DispatchTypes.INLINED).order(1))
+      val argument =
+        fixture.graph.addNode(NewCall().name("argumentEffect").code("argumentEffect").order(1).argumentIndex(1))
+      val expansion = fixture.graph.addNode(NewBlock().code("expansion").order(2))
+      val operation = fixture.call("expandedEffect")
+      fixture.ast(fixture.block, macroCall)
+      fixture.ast(macroCall, argument, expansion)
+      fixture.ast(expansion, operation)
+      fixture.edge(macroCall, argument, EdgeTypes.ARGUMENT)
+
+      val modeledMacro: Call => Boolean = call => call.name == "macro"
+      val execution                     = fixture.cfg(forExecution = true, modeled = modeledMacro)
+      val reachedCodes                  = execution.edges.flatMap(edge => List(edge.src.code, edge.dst.code)).toSet
+
+      reachedCodes should contain allOf ("method", "argumentEffect", "macro")
+      reachedCodes should not contain "expandedEffect"
+      execution.edges.exists(edge => edge.src == argument || edge.dst == argument) shouldBe true
+    }
+
+    "preserve unmodeled call CFG when forExecution is true but modeled returns false" in withFixture { fixture =>
+      val macroCall =
+        fixture.graph.addNode(NewCall().name("macro").code("macro").dispatchType(DispatchTypes.INLINED).order(1))
+      val argument  = fixture.graph.addNode(NewLiteral().code("argument").order(1).argumentIndex(1))
+      val expansion = fixture.graph.addNode(NewBlock().code("expansion").order(2))
+      val operation = fixture.call("operation")
+      fixture.ast(fixture.block, macroCall)
+      fixture.ast(macroCall, argument, expansion)
+      fixture.ast(expansion, operation)
+      fixture.edge(macroCall, argument, EdgeTypes.ARGUMENT)
+
+      val executionEdges =
+        fixture.cfg(forExecution = true).edges.map(edge => (edge.src.code, edge.dst.code, edge.edgeType))
+
+      executionEdges should contain allOf (("macro", "operation", AlwaysEdge), ("operation", "exit", AlwaysEdge))
     }
   }
 }

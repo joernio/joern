@@ -118,11 +118,7 @@ class CfgCreator(entryNode: Method, diffGraph: DiffGraphBuilder, forExecution: B
       case ret: Return =>
         cfgForReturn(ret)
       case call: Call if forExecution && modeled(call) =>
-        call.argument.toVector
-          .sortBy(_.argumentIndex)
-          .map(cfgFor)
-          .reduceOption((accumCfg, nextCfg) => accumCfg ++ nextCfg)
-          .getOrElse(Cfg.empty) ++ cfgForSingleNode(call)
+        Cfg.concat(call.argument.toVector.sortBy(_.argumentIndex).map(cfgFor)) ++ cfgForSingleNode(call)
       case call: Call if call.name == Operators.logicalAnd =>
         cfgForAndExpression(call)
       case call: Call if call.name == Operators.logicalOr =>
