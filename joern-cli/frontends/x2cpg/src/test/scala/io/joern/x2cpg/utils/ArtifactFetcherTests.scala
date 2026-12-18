@@ -9,6 +9,7 @@ import org.scalatest.wordspec.AnyWordSpec
 
 import java.io.IOException
 import java.nio.file.{Files, Path}
+import scala.concurrent.duration.*
 
 class ArtifactFetcherTests extends AnyWordSpec with Matchers {
 
@@ -47,6 +48,20 @@ class ArtifactFetcherTests extends AnyWordSpec with Matchers {
         val badArtifact = testArtifact.copy(sha256 = "0000000000000000000000000000000000000000000000000000000000000000")
         fetcher.fetch(badArtifact) shouldBe None
       }
+    }
+  }
+
+  "parseRetryAfter" should {
+    "parse a number of seconds" in {
+      ArtifactFetcher.parseRetryAfter("120") shouldBe Some(120.seconds)
+      ArtifactFetcher.parseRetryAfter(" 7 ") shouldBe Some(7.seconds)
+      ArtifactFetcher.parseRetryAfter("0") shouldBe Some(Duration.Zero)
+    }
+
+    "ignore everything else" in {
+      ArtifactFetcher.parseRetryAfter("Wed, 21 Oct 2026 07:28:00 GMT") shouldBe None
+      ArtifactFetcher.parseRetryAfter("-5") shouldBe None
+      ArtifactFetcher.parseRetryAfter("") shouldBe None
     }
   }
 

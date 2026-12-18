@@ -9,10 +9,20 @@ import java.net.http.{HttpClient, HttpRequest, HttpResponse}
 import java.nio.file.{Files, Path, StandardCopyOption}
 import java.util.Base64
 import java.util.concurrent.{CompletableFuture, ConcurrentHashMap, ExecutionException, TimeUnit, TimeoutException}
+import scala.concurrent.duration.*
 import scala.util.control.NonFatal
+import scala.jdk.OptionConverters.*
 import scala.util.{Failure, Success, Try, Using}
 
 case class HttpArtifact(url: String, sha256: String)
+
+/** An [[IOException]] caused by a failure that is worth retrying, e.g., a rate-limited (429) or unavailable server.
+  *
+  * @param retryAfter
+  *   how long the server asked clients to wait before the next attempt (`Retry-After` header), if it did.
+  */
+class RetryableDownloadException(message: String, val retryAfter: Option[FiniteDuration] = None)
+    extends IOException(message)
 
 case class Credentials(user: String, password: String)
 
@@ -141,7 +151,8 @@ class ArtifactFetcher(val cacheDir: Path) {
             if (status != 200) {
               val msg = s"Status code $status"
               if (RetryableStatusCodes.contains(status)) {
-                throw new IOException(msg)
+                val retryAfter = response.headers().firstValue("Retry-After").toScala.flatMap(parseRetryAfter)
+                throw new RetryableDownloadException(msg, retryAfter)
               } else {
                 throw new RuntimeException(msg)
               }
@@ -177,6 +188,12 @@ object ArtifactFetcher {
   private val RetryableStatusCodes   = Set(408, 429, 500, 502, 503, 504)
   private val ConnectTimeoutSeconds  = 10
   private val RequestTimeoutSeconds  = 20L
+
+  /** Parses the delta-seconds form of the `Retry-After` header. The HTTP-date form is not supported and yields `None`,
+    * as does anything that is not a non-negative number.
+    */
+  private[x2cpg] def parseRetryAfter(headerValue: String): Option[FiniteDuration] =
+    headerValue.trim.toLongOption.filter(_ >= 0).map(_.seconds)
 
   private lazy val httpClient: HttpClient =
     HttpClient

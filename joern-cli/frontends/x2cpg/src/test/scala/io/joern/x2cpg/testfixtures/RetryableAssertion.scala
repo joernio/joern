@@ -1,5 +1,7 @@
 package io.joern.x2cpg.testfixtures
 
+import io.joern.x2cpg.utils.RetryableDownloadException
+
 import scala.annotation.tailrec
 import scala.concurrent.duration.*
 import scala.util.{Failure, Success, Try}
@@ -62,11 +64,17 @@ object RetryableAssertion {
     backoffMultiplier: Double = 1.0
   )
 
-  /** Generous configuration for tests hitting the network (e.g. Maven Central), where transient failures last seconds.
-    * Delays: 1s, 2s, 4s, 8s, 16s (~31s total), overall timeout 60s.
+  /** Generous configuration for tests hitting the network (e.g. Maven Central). Shared CI runner IPs get rate limited
+    * (HTTP 429) for a while, so the backoff has to outlast that. Delays: 2s, 4s, 8s, 16s, 32s, 64s (~126s total),
+    * overall timeout 5min. A `Retry-After` hint of the server takes precedence over the delay, if it is longer.
     */
   val NetworkRetryConfig: RetryConfig =
-    RetryConfig(maxRetries = 5, retryDelay = 1.second, timeout = 60.seconds, backoffMultiplier = 2.0)
+    RetryConfig(maxRetries = 6, retryDelay = 2.seconds, timeout = 5.minutes, backoffMultiplier = 2.0)
+
+  /** The longest we are willing to wait because a server asked us to, so that a bogus `Retry-After` cannot stall a test
+    * run.
+    */
+  val MaxRetryAfter: FiniteDuration = 30.seconds
 
   /** Repeatedly evaluates the given `assertion` until it succeeds or the configured timeout / retry limit is reached.
     *
@@ -116,8 +124,12 @@ object RetryableAssertion {
             )
           }
 
+          val hint = typed match {
+            case retryable: RetryableDownloadException => retryable.retryAfter.map(_.min(MaxRetryAfter))
+            case _                                     => None
+          }
           // Wait before retrying
-          Thread.sleep(currentDelay.toMillis)
+          Thread.sleep(hint.fold(currentDelay)(_.max(currentDelay)).toMillis)
 
           // Calculate next delay with backoff
           val nextDelay = if (config.backoffMultiplier > 1.0) {
