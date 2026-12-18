@@ -2433,8 +2433,9 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
   // }
   private def visitMatchExpr(matchExpr: MatchExpr, lowerTail: Seq[Adjustment] => Expr => Ast): Ast = {
     val mkSourceAst = () => visitRhsExpr(matchExpr.expr)
-    // When it's already an identifier, we don't need to assign it a fresh tmp.
-    if (isIdentifierWithoutAdjustments(matchExpr.expr)) {
+    val matchPats   = matchExpr.matchArmList.matchArm.map(_.pat)
+    // When it's already an identifier (and not shadowed by any patterns), we don't need to assign it a fresh tmp.
+    if (isIdentifierWithoutAdjustments(matchExpr.expr) && !isShadowedByPatterns(matchExpr.expr, matchPats)) {
       val armAsts      = matchExpr.matchArmList.matchArm.flatMap(lowerMatchArm(_, mkSourceAst, lowerTail))
       val matchBodyAst = blockAst(blockNode(matchExpr.matchArmList), armAsts.toList)
       val matchExprAst = matchAst(matchExpr, Some(mkSourceAst()), Seq(matchBodyAst))
@@ -2458,6 +2459,10 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
   private def isIdentifierWithoutAdjustments(expr: Expr): Boolean = expr match {
     case pathExpr: PathExpr => pathExpr.path.path.isEmpty && pathExpr.adjustments.forall(_.isEmpty)
     case _                  => false
+  }
+
+  private def isShadowedByPatterns(expr: Expr, pats: Seq[Pat]): Boolean = {
+    pats.flatMap(collectPatternBindings).exists { case (identToken, _, _) => code(identToken) == code(expr) }
   }
 
   private def lowerMatchArm(
