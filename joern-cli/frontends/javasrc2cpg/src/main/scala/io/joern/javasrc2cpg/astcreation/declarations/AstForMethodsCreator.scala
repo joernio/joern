@@ -322,7 +322,14 @@ private[declarations] trait AstForMethodsCreator { this: AstCreator =>
       val signature         = composeMethodLikeSignature(TypeConstants.Void, Nil)
       val enclosingDeclName = scope.enclosingTypeDecl.fullName.getOrElse(Defines.UnresolvedNamespace)
       val fullName          = composeMethodFullName(enclosingDeclName, Defines.StaticInitMethodName, signature)
-      staticInitMethodAst(node, staticInits.toList, fullName, Some(signature), TypeConstants.Void)
+      staticInitMethodAst(
+        node,
+        staticInits.toList,
+        fullName,
+        Some(signature),
+        TypeConstants.Void,
+        fileName = Some(filename)
+      )
     }
   }
 
