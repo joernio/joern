@@ -39,8 +39,18 @@ class GetterFieldTaintTests extends JavaSrcCode2CpgFixture(withOssDataflow = tru
     "propagate a write to a field into a getter that reads it" in {
       val cpg    = code(testCode)
       val source = cpg.method.nameExact("vulnerableHandle").call.name("getParameter")
-      val sink   = cpg.method.nameExact("vulnerableHandle").call.name("exec").argument(1)
-      sink.reachableByFlows(source).size shouldBe 1
+      val sink   = cpg.method.nameExact("vulnerableHandle").call.name("exec").argument(1).l
+      sink.reachableByFlows(source).map(flowToResultPairs).l shouldBe List(
+        List(
+          ("getParameter(\"cmd\")", Some(16)),
+          ("b.val = req.getParameter(\"cmd\")", Some(16)),
+          ("b.getVal()", Some(17)),
+          ("getVal(this)", Some(6)),
+          ("return val;", Some(6)),
+          ("RET", Some(6)),
+          ("b.getVal()", Some(17))
+        )
+      )
     }
   }
 }
