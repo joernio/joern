@@ -24,6 +24,12 @@ class GetterFieldTaintTests extends JavaSrcCode2CpgFixture(withOssDataflow = tru
       |        b.val = req.getParameter("cmd");
       |        Runtime.getRuntime().exec(b.getVal());
       |    }
+      |    void twoFieldsHandle(javax.servlet.http.HttpServletRequest req) throws java.io.IOException {
+      |        Box b = new Box();
+      |        b.val = req.getParameter("cmd");
+      |        b.safe = req.getParameter("cmd");
+      |        Runtime.getRuntime().exec(b.getVal());
+      |    }
       |}
       |""".stripMargin
 
@@ -34,6 +40,13 @@ class GetterFieldTaintTests extends JavaSrcCode2CpgFixture(withOssDataflow = tru
       val source = cpg.method.nameExact("handle").call.name("getParameter")
       val sink   = cpg.method.nameExact("handle").call.name("exec").argument(1)
       sink.reachableByFlows(source).size shouldBe 0
+    }
+
+    "preserve a matching flow when another field has the same source" in {
+      val cpg    = code(testCode)
+      val source = cpg.method.nameExact("twoFieldsHandle").call.name("getParameter")
+      val sink   = cpg.method.nameExact("twoFieldsHandle").call.name("exec").argument(1).l
+      sink.reachableByFlows(source).l.size shouldBe 1
     }
 
     "propagate a write to a field into a getter that reads it" in {

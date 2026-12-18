@@ -81,9 +81,29 @@ class TaskSolver(task: ReachableByTask, context: EngineContext, sources: Set[Cfg
       * table. If not, determine results recursively.
       */
     def computeResultsForParents() = {
-      deduplicateWithinTask(expandIn(curNode.asInstanceOf[CfgNode], path, callSiteStack).iterator.flatMap { parent =>
+      val parents         = expandIn(curNode.asInstanceOf[CfgNode], path, callSiteStack).iterator
+      val filteredParents =
+        if (curNode == task.sink) {
+          parents.filterNot(isIncompatibleObjectWrite)
+        } else {
+          parents
+        }
+      deduplicateWithinTask(filteredParents.flatMap { parent =>
         createResultsFromCacheOrCompute(parent, path)
       }.toVector)
+    }
+
+    /** The initial node of a task that continues from an object parameter carries the field path read inside the
+      * callee. Only writes to an overlapping path can produce that read; writes to disjoint fields must not taint the
+      * object for this task. Later nodes are not filtered: a field access on the right-hand side of a write is a value
+      * producer, not a write into the tracked object.
+      */
+    def isIncompatibleObjectWrite(parent: PathElement): Boolean = {
+      task.fingerprint.accessPath.exists { readPath =>
+        ObjectAccessPath.writeAccessPathOf(parent.node).exists { writePath =>
+          !ObjectAccessPath.accessPathsOverlap(writePath, readPath)
+        }
+      }
     }
 
     def deduplicateWithinTask(vec: Vector[ReachableByResult]): Vector[ReachableByResult] = {
@@ -139,14 +159,16 @@ class TaskSolver(task: ReachableByTask, context: EngineContext, sources: Set[Cfg
       remainder: Vector[PathElement],
       callDepth: Int
     ): Option[Vector[ReachableByResult]] = {
-      table.get(TaskFingerprint(first.node.asInstanceOf[CfgNode], callSiteStack, callDepth)).map { res =>
-        res.map { r =>
-          val stopIndex       = r.path.map(x => (x.node, x.callSiteStack)).indexOf((first.node, first.callSiteStack))
-          val pathToFirstNode = r.path.slice(0, stopIndex)
-          val completePath    = pathToFirstNode ++ (first +: remainder)
-          r.copy(path = Vector(completePath.head) ++ completePath.tail)
+      table
+        .get(TaskFingerprint(first.node.asInstanceOf[CfgNode], callSiteStack, callDepth, task.fingerprint.accessPath))
+        .map { res =>
+          res.map { r =>
+            val stopIndex       = r.path.map(x => (x.node, x.callSiteStack)).indexOf((first.node, first.callSiteStack))
+            val pathToFirstNode = r.path.slice(0, stopIndex)
+            val completePath    = pathToFirstNode ++ (first +: remainder)
+            r.copy(path = Vector(completePath.head) ++ completePath.tail)
+          }
         }
-      }
     }
 
     def createPartialResultForOutputArgOrRet() = {
@@ -196,7 +218,8 @@ class TaskSolver(task: ReachableByTask, context: EngineContext, sources: Set[Cfg
       case _ =>
         computeResultsForParents()
     }
-    val key = TaskFingerprint(curNode.asInstanceOf[CfgNode], task.callSiteStack, task.callDepth)
+    val key =
+      TaskFingerprint(curNode.asInstanceOf[CfgNode], task.callSiteStack, task.callDepth, task.fingerprint.accessPath)
     table.updateWith(key) {
       case Some(existingValue) => Some(existingValue ++ res)
       case None                => Some(res)

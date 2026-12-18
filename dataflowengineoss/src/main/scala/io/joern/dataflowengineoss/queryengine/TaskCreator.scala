@@ -43,17 +43,24 @@ class TaskCreator(context: EngineContext) {
     */
   private def tasksForParams(results: Vector[ReachableByResult]): Vector[ReachableByTask] = {
     startsAtParameter(results).flatMap { result =>
-      val param = result.path.head.node.asInstanceOf[MethodParameterIn]
+      val param      = result.path.head.node.asInstanceOf[MethodParameterIn]
+      val accessPath = ObjectAccessPath.readAccessPath(result.path)
       result.callSiteStack match {
         case callSite :: tail =>
           // Case 1
           paramToArgs(param).filter(x => x.inCall.exists(c => c == callSite)).map { arg =>
-            ReachableByTask(result.taskStack :+ TaskFingerprint(arg, tail, result.callDepth - 1), result.path)
+            ReachableByTask(
+              result.taskStack :+ TaskFingerprint(arg, tail, result.callDepth - 1, accessPath),
+              result.path
+            )
           }
         case _ =>
           // Case 2
           paramToArgs(param).map { arg =>
-            ReachableByTask(result.taskStack :+ TaskFingerprint(arg, List(), result.callDepth + 1), result.path)
+            ReachableByTask(
+              result.taskStack :+ TaskFingerprint(arg, List(), result.callDepth + 1, accessPath),
+              result.path
+            )
           }
       }
     }

@@ -8,31 +8,19 @@ import io.shiftleft.semanticcpg.testing.MockCpg
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
 
-class ObjectAccessPathValidatorTests extends AnyWordSpec with Matchers {
+class ObjectAccessPathTests extends AnyWordSpec with Matchers {
 
-  private def pathAcrossMethod(writeField: String, readField: String): Vector[PathElement] = {
-    val cpg = MockCpg().withCustom { (diffGraph, _) =>
+  private def cpgWithRead(readField: String) = {
+    MockCpg().withCustom { (diffGraph, _) =>
       val method = NewMethod().name("reader").fullName("reader")
       val param  = NewMethodParameterIn().name("this").index(0).order(1)
       diffGraph.addNode(method)
       diffGraph.addNode(param)
       diffGraph.addEdge(method, param, EdgeTypes.AST)
 
-      val write = addFieldAccess(diffGraph, "b", writeField)
-
-      val receiver = NewIdentifier().name("b").code("b")
-      diffGraph.addNode(receiver)
-
       val read = addFieldAccess(diffGraph, "this", readField)
       diffGraph.addEdge(method, read, EdgeTypes.CONTAINS)
     }.cpg
-
-    Vector(
-      PathElement(cpg.call.codeExact(s"b.$writeField").head),
-      PathElement(cpg.identifier.nameExact("b").head),
-      PathElement(cpg.parameter.nameExact("this").head),
-      PathElement(cpg.call.codeExact(s"this.$readField").head)
-    )
   }
 
   private def addFieldAccess(diffGraph: DiffGraphBuilder, baseName: String, fieldName: String): NewCall = {
@@ -51,14 +39,33 @@ class ObjectAccessPathValidatorTests extends AnyWordSpec with Matchers {
     new AccessPath(Elements.normalized(elements), Nil)
   }
 
-  "ObjectAccessPathValidator" should {
+  "ObjectAccessPath" should {
 
-    "reject disjoint field accesses across a method boundary" in {
-      ObjectAccessPathValidator.hasDisjointAccess(pathAcrossMethod("val", "safe")) shouldBe true
+    "read the field path through which a parameter is used" in {
+      val cpg  = cpgWithRead("safe")
+      val path =
+        Vector(PathElement(cpg.parameter.nameExact("this").head), PathElement(cpg.call.codeExact("this.safe").head))
+      ObjectAccessPath.readAccessPath(path) shouldBe Some(accessPath(ConstantAccess("safe")))
     }
 
-    "accept the same field access across a method boundary" in {
-      ObjectAccessPathValidator.hasDisjointAccess(pathAcrossMethod("val", "val")) shouldBe false
+    "identify field writes without treating field reads as writes" in {
+      val cpg = MockCpg().withCustom { (diffGraph, _) =>
+        val assignment = NewCall().name(Operators.assignment).code("b.safe = x")
+        diffGraph.addNode(assignment)
+        val write = addFieldAccess(diffGraph, "b", "safe")
+        write.argumentIndex(1)
+        diffGraph.addEdge(assignment, write, EdgeTypes.AST)
+        diffGraph.addEdge(assignment, write, EdgeTypes.ARGUMENT)
+        addFieldAccess(diffGraph, "b", "val")
+      }.cpg
+
+      val assignment  = cpg.call.nameExact(Operators.assignment).head
+      val writeTarget = cpg.call.codeExact("b.safe").head
+      val read        = cpg.call.codeExact("b.val").head
+
+      ObjectAccessPath.writeAccessPathOf(assignment) shouldBe Some(accessPath(ConstantAccess("safe")))
+      ObjectAccessPath.writeAccessPathOf(writeTarget) shouldBe Some(accessPath(ConstantAccess("safe")))
+      ObjectAccessPath.writeAccessPathOf(read) shouldBe None
     }
 
     "treat exact and nested access paths as overlapping" in {
@@ -67,10 +74,10 @@ class ObjectAccessPathValidatorTests extends AnyWordSpec with Matchers {
       val value    = accessPath(ConstantAccess("val"))
       val safe     = accessPath(ConstantAccess("safe"))
 
-      ObjectAccessPathValidator.accessPathsOverlap(value, value) shouldBe true
-      ObjectAccessPathValidator.accessPathsOverlap(innerVal, inner) shouldBe true
-      ObjectAccessPathValidator.accessPathsOverlap(inner, innerVal) shouldBe true
-      ObjectAccessPathValidator.accessPathsOverlap(value, safe) shouldBe false
+      ObjectAccessPath.accessPathsOverlap(value, value) shouldBe true
+      ObjectAccessPath.accessPathsOverlap(innerVal, inner) shouldBe true
+      ObjectAccessPath.accessPathsOverlap(inner, innerVal) shouldBe true
+      ObjectAccessPath.accessPathsOverlap(value, safe) shouldBe false
     }
   }
 }

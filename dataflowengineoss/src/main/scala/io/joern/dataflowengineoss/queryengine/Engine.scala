@@ -118,9 +118,7 @@ class Engine(context: EngineContext) {
         (taskFinishTimeSec - startTimeSec) + " seconds"
     )
     new HeldTaskCompletion(held.toList, mainResultTable).completeHeldTasks()
-    val realizableResults =
-      extractResultsFromTable(sinks).filterNot(entry => ObjectAccessPathValidator.hasDisjointAccess(entry.path))
-    val dedupResult          = deduplicateFinal(realizableResults)
+    val dedupResult          = deduplicateFinal(extractResultsFromTable(sinks))
     val allDoneTimeSec: Long = System.currentTimeMillis / 1000
 
     logger.debug(
