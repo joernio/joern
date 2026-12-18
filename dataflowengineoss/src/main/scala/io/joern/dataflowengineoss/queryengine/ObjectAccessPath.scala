@@ -3,7 +3,7 @@ package io.joern.dataflowengineoss.queryengine
 import io.joern.dataflowengineoss.queryengine.AccessPathUsage.toTrackedBaseAndAccessPathSimple
 import io.shiftleft.codepropertygraph.generated.Operators
 import io.shiftleft.codepropertygraph.generated.nodes.*
-import io.shiftleft.semanticcpg.accesspath.{AccessPath, MatchResult}
+import io.shiftleft.semanticcpg.accesspath.{AccessPath, MatchResult, TrackedNamedVariable}
 import io.shiftleft.semanticcpg.language.*
 import io.shiftleft.semanticcpg.utils.MemberAccess
 
@@ -22,12 +22,24 @@ private[queryengine] object ObjectAccessPath {
           .takeWhile(element => !element.node.isInstanceOf[Return] && !element.node.isInstanceOf[MethodReturn])
           .flatMap { element =>
             element.node match {
-              case call: Call if call.method == param.method => accessPathOf(call)
-              case _                                         => None
+              case call: Call if call.method == param.method && isBasedOnParameter(call, param) => accessPathOf(call)
+              case _                                                                            => None
             }
           }
           .headOption
       case _ => None
+    }
+  }
+
+  /** Express `readPath`, which is relative to a callee parameter, in the access-path frame of the call-site argument
+    * `sink`. For example, when the argument is `h.config` and the callee reads `c.url`, the comparable path is
+    * `config.url`. Returns `None` when the paths cannot be concatenated; callers should then keep the conservative
+    * unfiltered behavior.
+    */
+  def accessPathInSinkFrame(readPath: AccessPath, sink: AstNode): Option[AccessPath] = {
+    accessPathOf(sink) match {
+      case None                   => Some(readPath)
+      case Some(sinkArgumentPath) => sinkArgumentPath ++ readPath
     }
   }
 
@@ -56,6 +68,13 @@ private[queryengine] object ObjectAccessPath {
       case call: Call if MemberAccess.isGenericMemberAccessName(call.name) && isAssignmentTarget(call) =>
         nonEmptyAccessPath(call)
       case _ => None
+    }
+  }
+
+  private def isBasedOnParameter(call: Call, param: MethodParameterIn): Boolean = {
+    toTrackedBaseAndAccessPathSimple(call)._1 match {
+      case TrackedNamedVariable(name) => name == param.name
+      case _                          => false
     }
   }
 

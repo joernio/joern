@@ -68,6 +68,45 @@ class ObjectAccessPathTests extends AnyWordSpec with Matchers {
       ObjectAccessPath.writeAccessPathOf(read) shouldBe None
     }
 
+    "prefix a callee read path with a member-access sink argument path" in {
+      val cpg = MockCpg().withCustom { (diffGraph, _) =>
+        addFieldAccess(diffGraph, "h", "config")
+      }.cpg
+
+      val sink = cpg.call.codeExact("h.config").head
+      ObjectAccessPath.accessPathInSinkFrame(accessPath(ConstantAccess("url")), sink) shouldBe
+        Some(accessPath(ConstantAccess("config"), ConstantAccess("url")))
+    }
+
+    "ignore member accesses that are not based on the parameter" in {
+      val cpg = MockCpg().withCustom { (diffGraph, _) =>
+        val method = NewMethod().name("reader").fullName("reader")
+        val param  = NewMethodParameterIn().name("this").index(0).order(1)
+        diffGraph.addNode(method)
+        diffGraph.addNode(param)
+        diffGraph.addEdge(method, param, EdgeTypes.AST)
+
+        val intermediateRead = addFieldAccess(diffGraph, "other", "intermediate")
+        val parameterRead    = addFieldAccess(diffGraph, "this", "safe")
+        diffGraph.addEdge(method, intermediateRead, EdgeTypes.CONTAINS)
+        diffGraph.addEdge(method, parameterRead, EdgeTypes.CONTAINS)
+      }.cpg
+
+      val path = Vector(
+        PathElement(cpg.parameter.nameExact("this").head),
+        PathElement(cpg.call.codeExact("other.intermediate").head),
+        PathElement(cpg.call.codeExact("this.safe").head)
+      )
+      ObjectAccessPath.readAccessPath(path) shouldBe Some(accessPath(ConstantAccess("safe")))
+    }
+
+    "use structural equality and hash codes" in {
+      val first  = accessPath(ConstantAccess("config"), ConstantAccess("url"))
+      val second = accessPath(ConstantAccess("config"), ConstantAccess("url"))
+      first shouldBe second
+      first.hashCode shouldBe second.hashCode
+    }
+
     "treat exact and nested access paths as overlapping" in {
       val innerVal = accessPath(ConstantAccess("inner"), ConstantAccess("val"))
       val inner    = accessPath(ConstantAccess("inner"))

@@ -95,11 +95,15 @@ class TaskSolver(task: ReachableByTask, context: EngineContext, sources: Set[Cfg
 
     /** The initial node of a task that continues from an object parameter carries the field path read inside the
       * callee. Only writes to an overlapping path can produce that read; writes to disjoint fields must not taint the
-      * object for this task. Later nodes are not filtered: a field access on the right-hand side of a write is a value
-      * producer, not a write into the tracked object.
+      * object for this task.
+      *
+      * This filter deliberately applies only when expanding `task.sink`. Later nodes are not filtered: a field access
+      * on the right-hand side of a write is a value producer, not a write into the tracked object. Writes through
+      * aliases, such as `Box c = b; c.val = x` when the sink uses `b`, are likewise not filtered and keep the existing
+      * over-approximation.
       */
     def isIncompatibleObjectWrite(parent: PathElement): Boolean = {
-      task.fingerprint.accessPath.exists { readPath =>
+      task.fingerprint.accessPath.flatMap(ObjectAccessPath.accessPathInSinkFrame(_, task.sink)).exists { readPath =>
         ObjectAccessPath.writeAccessPathOf(parent.node).exists { writePath =>
           !ObjectAccessPath.accessPathsOverlap(writePath, readPath)
         }
@@ -148,6 +152,11 @@ class TaskSolver(task: ReachableByTask, context: EngineContext, sources: Set[Cfg
       }
     }
 
+    def cacheKey(node: CfgNode, callSiteStack: List[Call], callDepth: Int): TaskFingerprint = {
+      val accessPath = if (node == task.sink) task.fingerprint.accessPath else None
+      TaskFingerprint(node, callSiteStack, callDepth, accessPath)
+    }
+
     /** For a given path, determine whether results for the first element (`first`) are stored in the table, and if so,
       * for each result, determine the path up to `first` and prepend it to `path`, giving us new results via table
       * lookup.
@@ -160,7 +169,7 @@ class TaskSolver(task: ReachableByTask, context: EngineContext, sources: Set[Cfg
       callDepth: Int
     ): Option[Vector[ReachableByResult]] = {
       table
-        .get(TaskFingerprint(first.node.asInstanceOf[CfgNode], callSiteStack, callDepth, task.fingerprint.accessPath))
+        .get(cacheKey(first.node.asInstanceOf[CfgNode], callSiteStack, callDepth))
         .map { res =>
           res.map { cachedResult =>
             val stopIndex = cachedResult.path
@@ -220,8 +229,7 @@ class TaskSolver(task: ReachableByTask, context: EngineContext, sources: Set[Cfg
       case _ =>
         computeResultsForParents()
     }
-    val key =
-      TaskFingerprint(curNode.asInstanceOf[CfgNode], task.callSiteStack, task.callDepth, task.fingerprint.accessPath)
+    val key = cacheKey(curNode.asInstanceOf[CfgNode], task.callSiteStack, task.callDepth)
     table.updateWith(key) {
       case Some(existingValue) => Some(existingValue ++ res)
       case None                => Some(res)
