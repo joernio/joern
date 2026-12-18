@@ -1,12 +1,18 @@
 package io.joern.dataflowengineoss
 
 import io.shiftleft.codepropertygraph.generated.nodes.{AstNode, Call, CfgNode}
+import io.shiftleft.semanticcpg.accesspath.AccessPath
 
 package object queryengine {
 
   /** The TaskFingerprint uniquely identifies a task.
     */
-  case class TaskFingerprint(sink: CfgNode, callSiteStack: List[Call], callDepth: Int)
+  case class TaskFingerprint(
+    sink: CfgNode,
+    callSiteStack: List[Call],
+    callDepth: Int,
+    accessPath: Option[AccessPath] = None
+  )
 
   /** A (partial) result, informing about a path that exists from a source to another node in the graph.
     *
