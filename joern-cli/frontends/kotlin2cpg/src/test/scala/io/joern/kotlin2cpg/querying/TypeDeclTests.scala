@@ -1,6 +1,7 @@
 package io.joern.kotlin2cpg.querying
 
 import io.joern.kotlin2cpg.testfixtures.KotlinCode2CpgFixture
+import io.joern.x2cpg.Defines
 import io.shiftleft.codepropertygraph.generated.Operators
 import io.shiftleft.codepropertygraph.generated.nodes.Call
 import io.shiftleft.codepropertygraph.generated.nodes.FieldIdentifier
@@ -37,6 +38,54 @@ class TypeDeclTests extends KotlinCode2CpgFixture(withOssDataflow = false) {
 
     "should contain a TYPE node for the superclass" in {
       cpg.typ.typeDeclFullNameExact("android.content.BroadcastReceiver").size shouldBe 1
+    }
+  }
+
+  "CPG for code with unresolved supertype references" should {
+    val cpg = code("""
+      |package com.ex
+      |
+      |import org.missing.Repo
+      |import org.missing.Plain
+      |import org.other.*
+      |
+      |class GenericImported : Repo<String>
+      |
+      |class PlainImported : Plain
+      |
+      |class Wildcard : FromWildcard
+      |
+      |class Qualified : org.missing.Qualified
+      |
+      |class WithKnown : Repo<String>, Runnable {
+      |    override fun run() {}
+      |}
+      | """.stripMargin)
+
+    "should use the imported type name for a generic unresolved supertype" in {
+      cpg.typeDecl.nameExact("GenericImported").inheritsFromTypeFullName.l shouldBe List("org.missing.Repo")
+    }
+
+    "should use the imported type name for a non-generic unresolved supertype" in {
+      cpg.typeDecl.nameExact("PlainImported").inheritsFromTypeFullName.l shouldBe List("org.missing.Plain")
+    }
+
+    "should retain a wildcard-imported unresolved supertype with an unresolved namespace" in {
+      cpg.typeDecl
+        .nameExact("Wildcard")
+        .inheritsFromTypeFullName
+        .l shouldBe List(s"${Defines.UnresolvedNamespace}.FromWildcard")
+    }
+
+    "should retain a fully qualified unresolved supertype" in {
+      cpg.typeDecl.nameExact("Qualified").inheritsFromTypeFullName.l shouldBe List("org.missing.Qualified")
+    }
+
+    "should retain unresolved and resolved supertypes" in {
+      cpg.typeDecl.nameExact("WithKnown").inheritsFromTypeFullName.l shouldBe List(
+        "org.missing.Repo",
+        "java.lang.Runnable"
+      )
     }
   }
 

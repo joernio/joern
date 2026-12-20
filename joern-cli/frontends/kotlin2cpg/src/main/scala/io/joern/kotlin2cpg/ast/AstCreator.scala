@@ -620,14 +620,48 @@ class AstCreator(
     bindingUtils.getExprType(expr).flatMap(nameRenderer.typeFullName)
   }
 
-  protected def fullNameByImportPath(typeRef: KtTypeReference, file: KtFile): Option[String] = {
-    if (typeRef == null) { None }
-    else {
-      val typeRefText = typeRef.getText.stripSuffix("?")
-      file.getImportList.getImports.asScala.collectFirst {
-        case directive if directive.getImportedName != null && directive.getImportedName.toString == typeRefText =>
-          directive.getImportPath.getPathStr
+  private def userTypeName(userType: KtUserType): Option[String] = {
+    Option(userType.getReferencedName).map { referencedName =>
+      Option(userType.getQualifier).flatMap(userTypeName) match {
+        case Some(qualifierName) => s"$qualifierName.$referencedName"
+        case None                => referencedName
       }
+    }
+  }
+
+  private def typeElementName(typeElement: KtTypeElement): Option[String] = {
+    typeElement match {
+      case userType: KtUserType         => userTypeName(userType)
+      case nullableType: KtNullableType => Option(nullableType.getInnerType).flatMap(typeElementName)
+      case _                            => None
+    }
+  }
+
+  private def typeReferenceName(typeRef: KtTypeReference): Option[String] = {
+    if (typeRef == null) { None }
+    else { Option(typeRef.getTypeElement).flatMap(typeElementName) }
+  }
+
+  private def importedSimpleName(directive: KtImportDirective): Option[String] = {
+    Option(directive.getAliasName).orElse(Option(directive.getImportedName).map(_.toString))
+  }
+
+  protected def fullNameByImportPath(typeRef: KtTypeReference, file: KtFile): Option[String] = {
+    typeReferenceName(typeRef).flatMap { typeName =>
+      val rootName = typeName.takeWhile(_ != '.')
+      file.getImportList.getImports.asScala.collectFirst {
+        case directive
+            if !directive.isAllUnder && directive.getImportPath != null &&
+              importedSimpleName(directive).contains(rootName) =>
+          directive.getImportPath.getPathStr + typeName.substring(rootName.length)
+      }
+    }
+  }
+
+  protected def unresolvedTypeReferenceFullName(typeRef: KtTypeReference): Option[String] = {
+    typeReferenceName(typeRef).map { typeName =>
+      if (typeName.contains('.')) { typeName }
+      else { s"${Defines.UnresolvedNamespace}.$typeName" }
     }
   }
 }
