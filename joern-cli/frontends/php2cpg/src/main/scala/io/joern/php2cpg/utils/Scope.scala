@@ -179,6 +179,17 @@ class Scope(summary: Map[String, Seq[SymbolSummary]] = Map.empty)
     }
   }
 
+  /** Looks up the `$this` binding available to the current method, including one captured into a closure.
+    */
+  def lookupBoundThisInCurrentMethod: Option[(NewNode, String, IndexedSeq[String])] = {
+    lookupVariableInCurrentMethod(NameConstants.This).collect {
+      case param: NewMethodParameterIn if param.index == 0 =>
+        (param, param.typeFullName, param.dynamicTypeHintFullName)
+      case local: NewLocal if local.closureBindingId.nonEmpty =>
+        (local, local.typeFullName, local.dynamicTypeHintFullName)
+    }
+  }
+
   def isTopLevel: Boolean =
     getEnclosingTypeDeclTypeName.forall(_ == NamespaceTraversal.globalNamespaceName)
 

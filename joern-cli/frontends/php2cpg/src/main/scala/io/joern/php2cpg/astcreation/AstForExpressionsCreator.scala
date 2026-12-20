@@ -148,15 +148,14 @@ trait AstForExpressionsCreator(implicit withSchemaValidation: ValidationMode) { 
       target <- call.target.collect {
         case target: PhpNameExpr if target.name == NameConstants.Self || target.name == NameConstants.Parent => target
       }
-      thisParam <- scope.lookupVariableInCurrentMethod(NameConstants.This).collect {
-        case param: NewMethodParameterIn if param.index == 0 => param
-      }
+      thisBinding <- scope.lookupBoundThisInCurrentMethod
       if !staticReceiver.flatMap(scope.isStaticMethod(_, name)).contains(true)
     } yield {
-      val receiver = thisIdentifier(target)
-        .typeFullName(thisParam.typeFullName)
-        .dynamicTypeHintFullName(thisParam.dynamicTypeHintFullName)
-      astForIdentifierWithLocalRef(receiver, thisParam)
+      val (thisNode, typeFullName, dynamicTypeHints) = thisBinding
+      val receiver                                   = thisIdentifier(target)
+        .typeFullName(typeFullName)
+        .dynamicTypeHintFullName(dynamicTypeHints)
+      astForIdentifierWithLocalRef(receiver, thisNode)
     }
 
     // Expression targets (e.g. the `self::$client` in `self::$client::$method(...)`) are attached as
