@@ -188,6 +188,103 @@ class CallTests extends PhpCode2CpgFixture {
     }
   }
 
+  "calls to parent inside a closure in an instance method" should {
+    val cpg = code("""<?php
+        |class BaseClass {
+        |  function foo() {}
+        |}
+        |class SubClass extends BaseClass {
+        |  function instanceCaller() {
+        |    $closure = function() {
+        |      parent::foo();
+        |    };
+        |    $staticClosure = static function() {
+        |      parent::foo();
+        |    };
+        |  }
+        |}
+        |""".stripMargin)
+
+    "capture `$this` and pass it as argument 0" in {
+      val closureMethod = cpg.method.fullNameExact("SubClass.instanceCaller.<lambda>0").loneElement
+      val List(call)    = closureMethod.call.codeExact("parent::foo()").l
+      inside(call.receiver.l) { case List(receiver: Identifier) =>
+        receiver.refsTo.l shouldBe closureMethod.local.nameExact(NameConstants.This).l
+        call.argument(0) shouldBe receiver
+      }
+      closureMethod.local.nameExact(NameConstants.This).loneElement.closureBindingId shouldBe Some(
+        "SubClass.instanceCaller.<lambda>0:this"
+      )
+    }
+
+    "not capture `$this` in a static closure" in {
+      val closureMethod = cpg.method.fullNameExact("SubClass.instanceCaller.<lambda>1").loneElement
+      val List(call)    = closureMethod.call.codeExact("parent::foo()").l
+      call.receiver.l shouldBe Nil
+      call.argumentOption(0) shouldBe None
+      closureMethod.local.nameExact(NameConstants.This).l shouldBe Nil
+    }
+  }
+
+  "calls to self in traits and anonymous classes" should {
+    val cpg = code("""<?php
+        |trait Helper {
+        |  function callSelf() {
+        |    self::helper();
+        |  }
+        |  function helper() {}
+        |}
+        |class Factory {
+        |  function make() {
+        |    new class {
+        |      function callSelf() {
+        |        self::helper();
+        |      }
+        |      function helper() {}
+        |    };
+        |  }
+        |}
+        |""".stripMargin)
+
+    "pass `$this` in a trait method" in {
+      val method     = cpg.method.fullNameExact("Helper.callSelf").loneElement
+      val List(call) = method.call.codeExact("self::helper()").l
+      call.methodFullName shouldBe "Helper.helper"
+      call.staticReceiver shouldBe Some("Helper")
+      inside(call.receiver.l) { case List(receiver: Identifier) =>
+        receiver.refsTo.l shouldBe method.parameter.index(0).l
+        call.argument(0) shouldBe receiver
+      }
+    }
+
+    "pass `$this` in an anonymous class method" in {
+      val method     = cpg.method.fullNameExact("Factory.make.anon-class-0.callSelf").loneElement
+      val List(call) = method.call.codeExact("self::helper()").l
+      call.methodFullName shouldBe "Factory.make.anon-class-0.helper"
+      call.staticReceiver shouldBe Some("Factory.make.anon-class-0")
+      inside(call.receiver.l) { case List(receiver: Identifier) =>
+        receiver.refsTo.l shouldBe method.parameter.index(0).l
+        call.argument(0) shouldBe receiver
+      }
+    }
+  }
+
+  "static calls to instance methods from static methods" in {
+    val cpg = code("""<?php
+        |class ClassA {
+        |  static function caller() {
+        |    self::instanceMethod();
+        |  }
+        |  function instanceMethod() {}
+        |}
+        |""".stripMargin)
+
+    val List(call) = cpg.call.codeExact("self::instanceMethod()").l
+    call.methodFullName shouldBe "ClassA.instanceMethod"
+    call.receiver.l shouldBe Nil
+    call.argumentOption(0) shouldBe None
+  }
+
   "static method calls that refer to parent" should {
     val cpg = code("""<?php
         |class BaseClass {

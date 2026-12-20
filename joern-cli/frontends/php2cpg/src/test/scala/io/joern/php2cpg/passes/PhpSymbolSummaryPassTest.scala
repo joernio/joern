@@ -52,7 +52,6 @@ class PhpSymbolSummaryPassTest extends AnyWordSpec with Matchers {
             PhpNamespace("Foo\\Bar") ::
             PhpClass("Foo\\Bar\\Baz", methods, None) :: Nil =>
           methods shouldBe empty
-          succeed
       }
     )
   }
