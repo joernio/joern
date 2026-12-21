@@ -10,6 +10,8 @@ import io.shiftleft.codepropertygraph.generated.nodes.*
 import io.shiftleft.semanticcpg.language.types.structure.NamespaceTraversal
 import org.slf4j.LoggerFactory
 
+import java.util.Locale
+import scala.annotation.tailrec
 import scala.collection.mutable
 
 sealed case class PhpInit(originNode: PhpNode, memberNode: NewMember, value: PhpExpr) {}
@@ -177,6 +179,17 @@ class Scope(summary: Map[String, Seq[SymbolSummary]] = Map.empty)
     }
   }
 
+  /** Looks up the `$this` binding available to the current method, including one captured into a closure.
+    */
+  def lookupBoundThisInCurrentMethod: Option[(NewNode, String, IndexedSeq[String])] = {
+    lookupVariableInCurrentMethod(NameConstants.This).collect {
+      case param: NewMethodParameterIn if param.index == 0 =>
+        (param, param.typeFullName, param.dynamicTypeHintFullName)
+      case local: NewLocal if local.closureBindingId.nonEmpty =>
+        (local, local.typeFullName, local.dynamicTypeHintFullName)
+    }
+  }
+
   def isTopLevel: Boolean =
     getEnclosingTypeDeclTypeName.forall(_ == NamespaceTraversal.globalNamespaceName)
 
@@ -189,8 +202,38 @@ class Scope(summary: Map[String, Seq[SymbolSummary]] = Map.empty)
   def getEnclosingTypeDeclTypeFullName: Option[String] =
     stack.map(_.scopeNode).collectFirst { case TypeScope(td, _, _) => td }.map(_.fullName)
 
+  private def getEnclosingClassSummary: Option[PhpClass] =
+    stack.collectFirst { case ScopeElement(TypeScope(_, _, classSummary), _) => classSummary }.flatten
+
   def getEnclosingParentClassName: Option[String] =
-    stack.map(_.scopeNode).collectFirst { case TypeScope(_, _, parentClassName) => parentClassName }.flatten
+    getEnclosingClassSummary.flatMap(_.parentClassName)
+
+  def isStaticMethod(className: String, methodName: String): Option[Boolean] = {
+    val methodKey             = methodName.toLowerCase(Locale.ROOT)
+    val enclosingClassSummary = getEnclosingClassSummary
+
+    @tailrec
+    def lookup(currentClass: String, visited: Set[String]): Option[Boolean] = {
+      if (visited.contains(currentClass)) {
+        None
+      } else {
+        val declaration = enclosingClassSummary.filter(_.name == currentClass).orElse {
+          summary
+            .get(currentClass)
+            .flatMap(_.collect { case phpClass: PhpClass => phpClass } match {
+              case Seq(phpClass) => Some(phpClass)
+              case _             => None
+            })
+        }
+        (declaration.flatMap(_.methodStaticness.get(methodKey)), declaration.flatMap(_.parentClassName)) match {
+          case (None, Some(parentClass)) => lookup(parentClass, visited + currentClass)
+          case (isStatic, _)             => isStatic
+        }
+      }
+    }
+
+    lookup(className, Set.empty)
+  }
 
   def getEnclosingTypeDecl: Option[NewTypeDecl] =
     stack.map(_.scopeNode).collectFirst { case TypeScope(td, _, _) => td }

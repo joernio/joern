@@ -1,6 +1,7 @@
 package io.joern.php2cpg.utils
 
 import io.joern.php2cpg.parser.Domain.MethodDelimiter
+import io.joern.php2cpg.passes.SymbolSummaryPass.PhpClass
 import io.joern.x2cpg.Defines
 import io.joern.x2cpg.datastructures.TypedScopeElement
 import io.joern.x2cpg.utils.IntervalKeyPool
@@ -101,10 +102,10 @@ trait TypeLikeScope
   *
   * @param fullName
   *   the type full name.
-  * @param parentClassName
-  *   the name of the class this type extends, which is what the `parent` keyword refers to.
+  * @param classSummary
+  *   the declared methods and parent class, if this scope represents a class.
   */
-case class TypeScope(typeDecl: NewTypeDecl, fullName: String, parentClassName: Option[String] = None)
+case class TypeScope(typeDecl: NewTypeDecl, fullName: String, classSummary: Option[PhpClass] = None)
     extends TypeLikeScope
 
 /** Represents scope objects that map to a method node.

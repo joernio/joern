@@ -34,8 +34,19 @@ trait AstForFunctionsCreator(implicit withSchemaValidation: ValidationMode) { th
       }
     }
 
+    val implicitThisLocal =
+      if (closureExpr.isStatic) {
+        None
+      } else {
+        scope.lookupBoundThisInCurrentMethod.map { case (_, typeFullName, dynamicTypeHints) =>
+          localNode(closureExpr, NameConstants.This, s"$$${NameConstants.This}", typeFullName)
+            .dynamicTypeHintFullName(dynamicTypeHints)
+        }
+      }
+    val capturedLocals = localsForUses ++ implicitThisLocal.toList
+
     // Add closure bindings to diffgraph
-    localsForUses.foreach { local =>
+    capturedLocals.foreach { local =>
       val closureBindingId = s"$methodName:${local.name}" // Filename already included in methodName
 
       local.closureBindingId(closureBindingId)
@@ -81,7 +92,7 @@ trait AstForFunctionsCreator(implicit withSchemaValidation: ValidationMode) { th
     val methodAst =
       astForMethodDecl(
         methodDecl,
-        localsForUses.map(Ast(_)),
+        capturedLocals.map(Ast(_)),
         Option(methodName),
         usesCode = Option(usesCode),
         isArrowClosure = closureExpr.isArrowFunc,

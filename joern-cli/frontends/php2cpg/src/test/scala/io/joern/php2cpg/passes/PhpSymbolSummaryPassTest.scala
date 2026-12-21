@@ -35,8 +35,8 @@ class PhpSymbolSummaryPassTest extends AnyWordSpec with Matchers {
         |  }
         |}
         |""".stripMargin :: Nil,
-      { case PhpClass("Foo") :: Nil =>
-        succeed
+      { case PhpClass("Foo", methods, None) :: Nil =>
+        methods shouldBe Map("foo" -> false)
       }
     )
   }
@@ -50,8 +50,8 @@ class PhpSymbolSummaryPassTest extends AnyWordSpec with Matchers {
       {
         case PhpNamespace("Foo") ::
             PhpNamespace("Foo\\Bar") ::
-            PhpClass("Foo\\Bar\\Baz") :: Nil =>
-          succeed
+            PhpClass("Foo\\Bar\\Baz", methods, None) :: Nil =>
+          methods shouldBe empty
       }
     )
   }
@@ -69,8 +69,8 @@ class PhpSymbolSummaryPassTest extends AnyWordSpec with Matchers {
       {
         case PhpNamespace("Foo") ::
             PhpNamespace("Foo\\Bar") ::
-            PhpClass("Foo\\Bar\\Baz") ::
-            PhpClass("Foo\\Bar\\Faz") :: Nil =>
+            PhpClass("Foo\\Bar\\Baz", _, _) ::
+            PhpClass("Foo\\Bar\\Faz", _, _) :: Nil =>
           succeed
       }
     )
@@ -89,8 +89,8 @@ class PhpSymbolSummaryPassTest extends AnyWordSpec with Matchers {
       {
         case PhpNamespace("Foo") ::
             PhpNamespace("Foo\\Bar") ::
-            PhpClass("Foo\\Bar\\Baz") ::
-            PhpClass("Foo\\Faz") :: Nil =>
+            PhpClass("Foo\\Bar\\Baz", _, _) ::
+            PhpClass("Foo\\Faz", _, _) :: Nil =>
           succeed
       }
     )
@@ -128,8 +128,8 @@ class PhpSymbolSummaryPassTest extends AnyWordSpec with Matchers {
       {
         case PhpNamespace("Foo") ::
             PhpNamespace("Foo\\Bar") ::
-            PhpClass("Foo\\Bar\\Baz") ::
-            PhpClass("Foo\\Faz") :: Nil =>
+            PhpClass("Foo\\Bar\\Baz", _, _) ::
+            PhpClass("Foo\\Faz", _, _) :: Nil =>
           succeed
       }
     )
