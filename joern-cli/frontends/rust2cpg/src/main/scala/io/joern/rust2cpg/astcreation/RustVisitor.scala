@@ -2373,7 +2373,7 @@ trait RustVisitor(implicit withSchemaValidation: ValidationMode) { this: AstCrea
   private def visitFormatArgsArg(formatArgsArg: FormatArgsArg): Ast = {
     val typeFullName = typeFullNameForExpr(formatArgsArg.expr)
     val callNode = operatorCallNode(formatArgsArg, code(formatArgsArg), Operators.formattedValue, Some(typeFullName))
-    val argAst   = visitExpr(formatArgsArg.expr)
+    val argAst   = visitRhsExpr(formatArgsArg.expr)
     val specAst  = formatArgsArg.formatSpec.map(literalNode(formatArgsArg, _, "&str")).map(Ast(_))
 
     callAst(callNode, argAst +: specAst.toSeq)
