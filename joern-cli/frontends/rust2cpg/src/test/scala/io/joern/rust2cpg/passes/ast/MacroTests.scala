@@ -620,6 +620,34 @@ class MacroTestsWithSysroot extends Rust2CpgSuite(noSysRoot = false) {
     }
   }
 
+  "if-else in `format!` argument" should {
+    val cpg = code("""
+        |fn main(c: bool) {
+        | let s = format!("{}", if c { 1 } else { 2 });
+        |}
+        |""".stripMargin)
+
+    "have correct if wrapped in a block" in {
+      inside(cpg.call.nameExact(Operators.formattedValue).argument(1).l) { case (block: Block) :: Nil =>
+        inside(block.astChildren.l) {
+          case Local(name = "<tmp>1", typeFullName = "i32") ::
+              ControlStructure(controlStructureType = ControlStructureTypes.IF, lineNumber = Some(3)) ::
+              Identifier(name = "<tmp>1", typeFullName = "i32", lineNumber = Some(3)) ::
+              Nil =>
+            succeed
+        }
+      }
+    }
+
+    "have correct then-branch" in {
+      cpg.ifBlock.whenTrue.isBlock.astChildren.isCall.isAssignment.code.l shouldBe List("<tmp>1 = 1")
+    }
+
+    "have correct else-branch" in {
+      cpg.ifBlock.whenFalse.isBlock.astChildren.isCall.isAssignment.code.l shouldBe List("<tmp>1 = 2")
+    }
+  }
+
   "a `format!` macro with implicitly captured arguments" should {
     val cpg = code("""
         |fn main() {
