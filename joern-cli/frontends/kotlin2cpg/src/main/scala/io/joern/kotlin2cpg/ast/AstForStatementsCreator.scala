@@ -450,31 +450,38 @@ trait AstForStatementsCreator(implicit withSchemaValidation: ValidationMode) {
         })
         subject match {
           case property: KtProperty =>
-            val name         = Option(property.getName).getOrElse(Constants.CodePropUndefinedValue)
-            val typeFullName = Option(property.getTypeReference)
-              .flatMap(bindingUtils.getTypeRefType)
-              .flatMap(nameRenderer.typeFullName)
-              .orElse(Option(property.getInitializer).flatMap(exprTypeFullName))
-              .getOrElse(TypeConstants.Any)
-            val ref = () => astWithRefEdgeMaybe(name, identifierNode(property, name, name, registerType(typeFullName)))
-            (subjectAsts, Some(ref))
+            (subjectAsts, Some(subjectRefForProperty(property)))
           case _: KtNameReferenceExpression | _: KtThisExpression =>
             val ref = () => astsForExpression(subject).lastOption.getOrElse(Ast(unknownNode(subject, code(subject))))
             (subjectAsts, Some(ref))
           case _ if hasInOrIs && subjectAsts.nonEmpty =>
-            val tmpName      = s"${Constants.TmpLocalPrefix}${tmpKeyPool.next}"
-            val typeFullName = registerType(exprTypeFullName(subject).getOrElse(TypeConstants.Any))
-            val tmpLocal     = localNode(subject, tmpName, shortenCode(tmpName), typeFullName)
-            scope.addToScope(tmpName, tmpLocal)
-            val tmpRef = () => astWithRefEdgeMaybe(tmpName, identifierNode(subject, tmpName, tmpName, typeFullName))
-            val assignmentNode =
-              operatorCallNode(subject, shortenCode(s"$tmpName = ${subject.getText}"), Operators.assignment, None)
-            val assignmentAst = callAst(assignmentNode, Seq(tmpRef(), subjectAsts.last))
-            (subjectAsts.dropRight(1) ++ Seq(Ast(tmpLocal), assignmentAst), Some(tmpRef))
+            subjectInTmpLocal(subject, subjectAsts)
           case _ =>
             (subjectAsts, None)
         }
     }
+  }
+
+  private def subjectRefForProperty(property: KtProperty): () => Ast = {
+    val name         = Option(property.getName).getOrElse(Constants.CodePropUndefinedValue)
+    val typeFullName = Option(property.getTypeReference)
+      .flatMap(bindingUtils.getTypeRefType)
+      .flatMap(nameRenderer.typeFullName)
+      .orElse(Option(property.getInitializer).flatMap(exprTypeFullName))
+      .getOrElse(TypeConstants.Any)
+    () => astWithRefEdgeMaybe(name, identifierNode(property, name, name, registerType(typeFullName)))
+  }
+
+  private def subjectInTmpLocal(subject: KtExpression, subjectAsts: Seq[Ast]): (Seq[Ast], Option[() => Ast]) = {
+    val tmpName      = s"${Constants.TmpLocalPrefix}${tmpKeyPool.next}"
+    val typeFullName = registerType(exprTypeFullName(subject).getOrElse(TypeConstants.Any))
+    val tmpLocal     = localNode(subject, tmpName, shortenCode(tmpName), typeFullName)
+    scope.addToScope(tmpName, tmpLocal)
+    val tmpRef         = () => astWithRefEdgeMaybe(tmpName, identifierNode(subject, tmpName, tmpName, typeFullName))
+    val assignmentNode =
+      operatorCallNode(subject, shortenCode(s"$tmpName = ${subject.getText}"), Operators.assignment, None)
+    val assignmentAst = callAst(assignmentNode, Seq(tmpRef(), subjectAsts.last))
+    (subjectAsts.dropRight(1) ++ Seq(Ast(tmpLocal), assignmentAst), Some(tmpRef))
   }
 
   def astForWhen(expr: KtWhenExpression, annotations: Seq[KtAnnotationEntry] = Seq()): Ast = {
