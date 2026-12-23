@@ -452,7 +452,11 @@ trait AstForStatementsCreator(implicit withSchemaValidation: ValidationMode) {
           case property: KtProperty =>
             (subjectAsts, Some(subjectRefForProperty(property)))
           case _: KtNameReferenceExpression | _: KtThisExpression =>
-            val ref = () => astsForExpression(subject).lastOption.getOrElse(Ast(unknownNode(subject, code(subject))))
+            val subjectAst = subjectAsts.lastOption.getOrElse(Ast(unknownNode(subject, code(subject))))
+            val ref        = () =>
+              subjectAst.root
+                .collect { case node: AstNodeNew => subjectAst.subTreeCopy(node) }
+                .getOrElse(subjectAst)
             (subjectAsts, Some(ref))
           case _ if hasInOrIs && subjectAsts.nonEmpty =>
             subjectInTmpLocal(subject, subjectAsts)
