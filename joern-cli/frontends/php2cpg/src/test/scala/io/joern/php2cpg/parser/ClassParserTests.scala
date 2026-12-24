@@ -1,6 +1,7 @@
 package io.joern.php2cpg.parser
 
 import io.joern.php2cpg.parser.ClassParser.*
+import io.joern.x2cpg.report.{Category, ScanReport, Severity}
 import io.shiftleft.semanticcpg.utils.FileUtil
 import org.scalatest.Inside
 import org.scalatest.matchers.should.Matchers
@@ -234,6 +235,47 @@ class ClassParserTests extends AnyWordSpec with Matchers with Inside {
         new ClassParser(dir.resolve("does-not-exist")).parse().isFailure shouldBe true
       }
     }
+
+    "record a dependency resolution warning in the report" in {
+      val report = new ScanReport()
+      FileUtil.usingTemporaryDirectory("php2cpg-class-parser-test") { dir =>
+        new ClassParser(dir.resolve("does-not-exist"), report).parse().isFailure shouldBe true
+      }
+      inside(report.allProblems) { case Seq(problem) =>
+        problem.severity shouldBe Severity.Warning
+        problem.category shouldBe Category.DependencyResolution
+        problem.exception.flatMap(_.message).getOrElse("") should include("Dependency root does not exist")
+      }
+    }
+  }
+
+  "a skipped file" should {
+    "be recorded as a dependency resolution warning, without affecting the other files" in {
+      val report = new ScanReport()
+      val result = FileUtil.usingTemporaryDirectory("php2cpg-class-parser-test") { dir =>
+        Files.writeString(dir.resolve("Kept.php"), "<?php class Kept {}")
+        Files.writeString(dir.resolve("Big.php"), "<?php class Big {}\n" + " " * 4194304)
+        new ClassParser(dir, report).parse()
+      }
+
+      result.map(_.map(_.name)) shouldBe scala.util.Success(List("Kept"))
+      inside(report.allProblems) { case Seq(problem) =>
+        problem.severity shouldBe Severity.Warning
+        problem.category shouldBe Category.DependencyResolution
+        problem.file shouldBe None
+        problem.message should include("Skipping Big.php: file is larger than")
+      }
+    }
+
+    "not show up as a file in the report" in {
+      val report = new ScanReport()
+      FileUtil.usingTemporaryDirectory("php2cpg-class-parser-test") { dir =>
+        Files.writeString(dir.resolve("Big.php"), "<?php class Big {}\n" + " " * 4194304)
+        new ClassParser(dir, report).parse()
+      }
+
+      report.fileEntries shouldBe Nil
+    }
   }
 
   "decoding stdout" should {
@@ -252,7 +294,7 @@ class ClassParserTests extends AnyWordSpec with Matchers with Inside {
     "be debug for excluded directories, info for the summary and warn for everything else" in {
       diagnosticLevel("Skipping excluded directory: aws/tests") shouldBe Level.DEBUG
       diagnosticLevel("Parsed 10/12 files successfully.") shouldBe Level.INFO
-      diagnosticLevel("5 further messages suppressed.") shouldBe Level.INFO
+      diagnosticLevel("5 further messages suppressed.") shouldBe Level.WARN
       diagnosticLevel("Skipping Big.php: file is larger than 4194304 bytes") shouldBe Level.WARN
       diagnosticLevel("Skipping unreadable directory: /deps/locked") shouldBe Level.WARN
       diagnosticLevel("Fatal error: something unexpected") shouldBe Level.WARN

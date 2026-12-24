@@ -272,7 +272,7 @@ class ClassParserScriptTests extends AnyWordSpec with Matchers with Inside {
         write(root, "Lib/Kept.php", "<?php class Kept {}")
         write(root, "tests/InTests.php", "<?php class InTests {}")
         write(root, "Lib/Examples/InExamples.php", "<?php class InExamples {}")
-        write(root, "Lib/a/b/VENDOR/InVendor.php", "<?php class InVendor {}")
+        write(root, "Lib/a/b/TESTS/InDeepTests.php", "<?php class InDeepTests {}")
         write(root, "testsuite/NotExcluded.php", "<?php class NotExcluded {}")
         write(root, "Lib/tests.php", "<?php class FileNamedTests {}")
 
@@ -286,16 +286,29 @@ class ClassParserScriptTests extends AnyWordSpec with Matchers with Inside {
       withRoot { (workingDir, root) =>
         write(root, "tests/A.php", "<?php class A {}")
         write(root, "Lib/Examples/B.php", "<?php class B {}")
-        write(root, "Lib/a/VENDOR/C.php", "<?php class C {}")
+        write(root, "Lib/a/TESTS/C.php", "<?php class C {}")
 
         val run = runScript(workingDir, Seq(RootName))
         run.names shouldBe Nil
         run.stdErr.filter(_.startsWith("Skipping excluded directory:")).sorted shouldBe Seq(
           "Skipping excluded directory: Lib/Examples",
-          "Skipping excluded directory: Lib/a/VENDOR",
+          "Skipping excluded directory: Lib/a/TESTS",
           "Skipping excluded directory: tests"
         )
         run.stdErr.last shouldBe summaryLine(0, 0)
+      }
+    }
+  }
+
+  "vendor directories" should {
+    "be scanned at any depth" in {
+      withRoot { (workingDir, root) =>
+        write(root, "vendor/A.php", "<?php class A {}")
+        write(root, "Lib/a/VENDOR/B.php", "<?php class B {}")
+
+        val run = runScript(workingDir, Seq(RootName))
+        run.names shouldBe Seq("B", "A")
+        run.stdErr shouldBe Seq(summaryLine(2, 2))
       }
     }
   }

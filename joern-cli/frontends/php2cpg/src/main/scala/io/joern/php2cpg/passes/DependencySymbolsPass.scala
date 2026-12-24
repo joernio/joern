@@ -5,13 +5,12 @@ import io.joern.php2cpg.parser.ClassParser.*
 import io.joern.php2cpg.parser.Domain.MethodDelimiter
 import io.joern.x2cpg.ValidationMode.Disabled
 import io.joern.x2cpg.passes.base.MethodStubCreator
-import io.joern.x2cpg.report.{Category, ScanReport}
+import io.joern.x2cpg.report.ScanReport
 import io.joern.x2cpg.{Ast, ValidationMode}
 import io.shiftleft.codepropertygraph.generated.nodes.{NewMethod, NewTypeDecl}
 import io.shiftleft.codepropertygraph.generated.{Cpg, DispatchTypes, NodeTypes}
 import io.shiftleft.passes.ForkJoinParallelCpgPass
 import io.shiftleft.semanticcpg.language.types.structure.NamespaceTraversal
-import org.slf4j.LoggerFactory
 
 import java.nio.file.Path
 import scala.util.{Failure, Success}
@@ -27,19 +26,11 @@ import scala.util.{Failure, Success}
 class DependencySymbolsPass(cpg: Cpg, dependencyDir: Path, report: ScanReport = new ScanReport())
     extends ForkJoinParallelCpgPass[ClassParserClass](cpg) {
 
-  private val logger                          = LoggerFactory.getLogger(this.getClass)
   implicit val validationMode: ValidationMode = ValidationMode.Disabled
 
-  override def generateParts(): Array[ClassParserClass] = new ClassParser(dependencyDir).parse() match {
-    case Success(classes)   => mergeDuplicates(classes).toArray
-    case Failure(exception) =>
-      report.error(
-        Category.DependencyResolution,
-        "Exception encountered while parsing symbols from dependencies",
-        cause = Some(exception),
-        logger = logger
-      )
-      Array.empty
+  override def generateParts(): Array[ClassParserClass] = new ClassParser(dependencyDir, report).parse() match {
+    case Success(classes) => mergeDuplicates(classes).toArray
+    case Failure(_)       => Array.empty // already recorded in the report by the ClassParser
   }
 
   /** Declarations with the same full name become one type. Order of first appearance is kept. The first declaration

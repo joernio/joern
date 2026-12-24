@@ -1,4 +1,5 @@
 package io.joern.php2cpg.parser
+import io.joern.x2cpg.report.{Category, ExceptionInfo, Problem, ProblemSink, Severity}
 import io.shiftleft.semanticcpg.utils.{ExternalCommand, FileUtil}
 import FileUtil.*
 import org.slf4j.LoggerFactory
@@ -10,8 +11,12 @@ import java.nio.file.{Files, Path}
 import upickle.default.*
 
 /** Parses the high-level symbol information of a project.
+  *
+  * @param problems
+  *   receives a problem if the script fails, which is only logged at debug level, and one per file or directory the
+  *   script skipped, since their symbols are lost.
   */
-class ClassParser(targetDir: Path) {
+class ClassParser(targetDir: Path, problems: ProblemSink = ProblemSink.LogOnly) {
 
   import ClassParser.*
 
@@ -31,14 +36,24 @@ class ClassParser(targetDir: Path) {
           logDiagnostics(result.stdErr)
           decode(output)
         case Failure(exception) =>
-          logger.error(s"Failure running `ClassParser.php`: ${exception.getMessage}")
+          logger.debug("Failure running `ClassParser.php`", exception)
+          // already logged above, at debug level
+          problems.record(
+            Problem(
+              Severity.Warning,
+              Category.DependencyResolution,
+              "Failed to parse symbols from dependencies",
+              exception = Some(ExceptionInfo.of(exception))
+            )
+          )
           Failure(exception)
       }
     }
   }
 
-  /** Forwards the script's stderr to the log. Excluded directories go to debug, skipped files (lost symbols) to warn,
-    * and only the summary to info.
+  /** Forwards the script's stderr to the log. Excluded directories go to debug and the summary to info. Everything else
+    * (skipped files and directories, i.e., lost symbols, and the number of suppressed messages) is a warning that is
+    * also recorded as a problem.
     */
   private def logDiagnostics(stdErr: Seq[String]): Unit = {
     stdErr.filter(_.nonEmpty).foreach { line =>
@@ -46,7 +61,7 @@ class ClassParser(targetDir: Path) {
       diagnosticLevel(line) match {
         case Level.DEBUG => logger.debug(message)
         case Level.INFO  => logger.info(message)
-        case _           => logger.warn(message)
+        case _           => problems.warn(Category.DependencyResolution, message, logger = logger)
       }
     }
   }
@@ -59,11 +74,13 @@ object ClassParser {
   private[parser] def decode(stdOut: Seq[String]): Try[List[ClassParserClass]] =
     Try(read[List[ClassParserClass]](stdOut.mkString("\n")))
 
-  /** The log level for one line of the script's stderr. Unknown lines are treated as warnings. */
+  /** The log level for one line of the script's stderr. Unknown lines are treated as warnings. The number of suppressed
+    * messages is a warning, because the suppressed messages may include skipped files, i.e., lost symbols.
+    */
   private[parser] def diagnosticLevel(line: String): Level = {
     if (line.startsWith("Skipping excluded directory:")) {
       Level.DEBUG
-    } else if (line.startsWith("Parsed ") || line.endsWith(" further messages suppressed.")) {
+    } else if (line.startsWith("Parsed ")) {
       Level.INFO
     } else {
       Level.WARN
