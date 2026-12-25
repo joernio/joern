@@ -670,4 +670,15 @@ class CppCfgCreationPassTests extends CfgTestFixture(() => new CCfgTestCpg(FileD
       succOf("bar()") should contain theSameElementsAs expected(("RET", AlwaysEdge))
     }
   }
+
+  "Cfg for __try" should {
+    "be correct for __except" in {
+      implicit val cpg: Cpg = code("__try { a; } __except (f) { b; }")
+
+      succOf("func") should contain theSameElementsAs expected(("a", AlwaysEdge))
+      succOf("a") should contain theSameElementsAs expected(("f", AlwaysEdge), ("RET", AlwaysEdge))
+      succOf("f") should contain theSameElementsAs expected(("b", AlwaysEdge))
+      succOf("b") should contain theSameElementsAs expected(("RET", AlwaysEdge))
+    }
+  }
 }
