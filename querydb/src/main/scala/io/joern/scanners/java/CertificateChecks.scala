@@ -44,6 +44,11 @@ object CertificateChecks extends QueryBundle {
           if (isPrologue(node)) node.start.repeat(_.cfgNext)(_.until(_.filter(!isPrologue(_))))
           else Iterator.single(node)
 
+        // Methods without a body (abstract, native or external) also have an empty CFG. Not every frontend marks all of
+        // them with a modifier, but the block of a body that exists in the source code has a line number.
+        def hasBody(method: nodes.Method): Boolean =
+          method.start.isAbstract.isEmpty && method.block.lineNumber.isDefined
+
         cpg.method
           .filter(method => validators.contains(method.name -> method.signature))
           .cfgFirst
@@ -53,8 +58,9 @@ object CertificateChecks extends QueryBundle {
               // `true` is represented as 1 in bytecode
               Set("1", "true").contains(lit.code) && lit.cfgNext
                 .forall(_.isInstanceOf[nodes.Return])
-            case ret: nodes.Return => ret.method.methodReturn.typeFullName == "void"
-            case _                 => false
+            case ret: nodes.Return       => ret.method.methodReturn.typeFullName == "void"
+            case ret: nodes.MethodReturn => ret.typeFullName == "void" && hasBody(ret.method)
+            case _                       => false
           }
       }),
       tags = List(QueryTags.badimpl, QueryTags.default)
