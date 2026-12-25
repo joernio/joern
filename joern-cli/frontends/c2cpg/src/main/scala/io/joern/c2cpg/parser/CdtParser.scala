@@ -101,17 +101,17 @@ object CdtParser {
       return Seq((path, createParseLanguage(path, code, config)))
     }
     headerIncludes.get(filePath) match {
-      case None | Some(HeaderFileParserLanguage.C) => Seq((path, GCCLanguage.getDefault))
-      case Some(HeaderFileParserLanguage.Cpp)      => Seq((path, GPPLanguage.getDefault))
-      case _ => Seq((path, GCCLanguage.getDefault), (path, GPPLanguage.getDefault))
+      case None | Some(HeaderFileParserLanguage.C) => Seq((path, CLanguage))
+      case Some(HeaderFileParserLanguage.Cpp)      => Seq((path, CppLanguage))
+      case _                                       => Seq((path, CLanguage), (path, CppLanguage))
     }
   }
 
   private def createParseLanguage(file: Path, code: String, config: Config): ILanguage = {
     if (FileDefaults.hasCppFileExtension(file.toString) || preprocessedFileIsFromCPPFile(file, code, config)) {
-      GPPLanguage.getDefault
+      CppLanguage
     } else {
-      GCCLanguage.getDefault
+      CLanguage
     }
   }
 

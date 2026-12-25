@@ -1,6 +1,6 @@
 package io.joern.c2cpg.astcreation
 
-import io.joern.c2cpg.parser.CdtParser
+import io.joern.c2cpg.parser.{CdtParser, SehHandler, SehStatement, SehTryStatement}
 import io.joern.x2cpg.Ast
 import io.joern.x2cpg.datastructures.VariableScopeManager
 import io.shiftleft.codepropertygraph.generated.*
@@ -63,6 +63,7 @@ trait AstForStatementsCreator { this: AstCreator =>
       case goto: IGNUASTGotoStatement             => astsForGnuGotoStatement(goto)
       case defStmt: IASTDefaultStatement          => Seq(astForDefaultStatement(defStmt))
       case tryStmt: ICPPASTTryBlockStatement      => Seq(astForTryStatement(tryStmt))
+      case tryStmt: SehTryStatement               => Seq(astForSehTryStatement(tryStmt))
       case caseStmt: IASTCaseStatement            => astsForCaseStatement(caseStmt)
       case decl: IASTDeclarationStatement         => astsForDeclarationStatement(decl)
       case label: IASTLabelStatement              => astsForLabelStatement(label)
@@ -308,6 +309,21 @@ trait AstForStatementsCreator { this: AstCreator =>
     val bodyAst = nullSafeAst(catchHandler.getCatchBody)
     scope.popScope()
     Ast(catchNode).withChildren(declAst).withChildren(bodyAst)
+  }
+
+  private def astForSehTryStatement(tryStmt: SehTryStatement): Ast = {
+    val bodyAst              = astForBlockStatement(tryStmt.body, blockNode(tryStmt.body))
+    val (excepts, finallies) = tryStmt.handler.toSeq.partition(_.filter.isDefined)
+    tryCatchAst(tryStmt, bodyAst, excepts.map(astForSehHandler), finallies.headOption.map(astForSehHandler))
+  }
+
+  private def astForSehHandler(handler: SehHandler): Ast = {
+    val handlerNode =
+      if (handler.filter.isDefined) controlStructureNode(handler, ControlStructureTypes.CATCH, SehStatement.Except)
+      else controlStructureNode(handler, ControlStructureTypes.FINALLY, SehStatement.Finally)
+    val filterAst = handler.filter.map(astForExpression)
+    val bodyAst   = nullSafeAst(handler.body)
+    Ast(handlerNode).withChildren(filterAst.toSeq).withChildren(bodyAst)
   }
 
   private def astsForProblemStatement(statement: IASTProblemStatement): Seq[Ast] = {
