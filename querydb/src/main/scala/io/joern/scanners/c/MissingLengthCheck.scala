@@ -15,7 +15,6 @@ object MissingLengthCheck extends QueryBundle {
   implicit val resolver: ICallResolver = NoResolve
 
   @q
-  @scala.annotation.nowarn("cat=deprecation")
   def constantArrayAccessNoCheck()(implicit context: EngineContext): Query =
     Query.make(
       name = "constant-array-access-no-check",
@@ -26,7 +25,7 @@ object MissingLengthCheck extends QueryBundle {
           |""".stripMargin,
       score = 3,
       withStrRep({ cpg =>
-        cpg.method.arrayAccess
+        cpg.arrayAccess
           .filter { access =>
             val arrName = access.simpleName
             arrName.nonEmpty && !arrName.forall(x => access.method.local.nameExact(x).nonEmpty)
