@@ -55,6 +55,19 @@ class FileTests extends GoCodeToCpgSuite {
     }
   }
 
+  "a file with only a package clause" should {
+    val cpg = code("""
+        |// Package main has no declarations in this file.
+        |package main
+        |""".stripMargin)
+
+    "have a file node and an empty method for the file" in {
+      cpg.file.name("Test0.go").size shouldBe 1
+      val List(fileMethod) = cpg.method.name("main.Test0.go").l
+      fileMethod.astChildren.isBlock.astChildren.l shouldBe List()
+    }
+  }
+
   "be correct for multiple files" should {
     val cpg = code(
       """
