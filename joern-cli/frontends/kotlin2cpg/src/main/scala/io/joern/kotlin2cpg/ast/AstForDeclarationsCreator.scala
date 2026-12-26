@@ -69,9 +69,9 @@ trait AstForDeclarationsCreator(implicit withSchemaValidation: ValidationMode) {
             .getTypeRefType(typeRef)
             .flatMap(nameRenderer.typeFullName)
 
-          superType.orElse {
-            fullNameByImportPath(typeRef, ktClass.getContainingKtFile)
-          }
+          superType
+            .orElse(fullNameByImportPath(typeRef, ktClass.getContainingKtFile))
+            .orElse(unresolvedTypeReferenceFullName(typeRef))
         }
         .to(mutable.ArrayBuffer)
 
