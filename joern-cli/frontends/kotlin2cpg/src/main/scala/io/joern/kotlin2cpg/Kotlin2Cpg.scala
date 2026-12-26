@@ -46,7 +46,7 @@ import java.util.regex.Pattern
 import scala.jdk.CollectionConverters.CollectionHasAsScala
 import scala.jdk.CollectionConverters.EnumerationHasAsScala
 import scala.jdk.StreamConverters.StreamHasToScala
-import scala.util.{Failure, Try, Using}
+import scala.util.{Failure, Try}
 import scala.util.matching.Regex
 
 object Kotlin2Cpg {
@@ -256,13 +256,14 @@ class Kotlin2Cpg extends X2CpgFrontend with UsesService {
         report
       )
 
-      val sourceFiles = gatherSourceFiles(sourceDir, config, environment, v2Active)
       val configFiles = entriesForConfigFiles(SourceFilesPicker.configFiles(sourceDir), sourceDir)
 
       new MetaDataPass(cpg, Languages.KOTLIN, config.inputPath).createAndApply()
 
-      val bindingContext =
+      // a BindingContext only knows the PSI elements of the environment it was created from
+      val (analyzedEnvironment, bindingContext) =
         createBindingContext(environment)
+          .map(environment -> _)
           .recoverWith { exception =>
             if (dependencyContentRoots != stdlibJars) {
               report.warn(
@@ -273,18 +274,18 @@ class Kotlin2Cpg extends X2CpgFrontend with UsesService {
               )
               logger.warn("Fallback: Reconfiguring kotlin compiler environment without dependencies")
 
-              Using.resource(
-                CompilerAPI.makeEnvironment(
-                  dirsForSourcesToCompile,
-                  filesWithJavaExtension,
-                  stdlibJars,
-                  new ErrorLoggingMessageCollector,
-                  report
-                )
-              ) { fallbackEnvironment =>
-                createBindingContext(fallbackEnvironment)
-              }(fallbackEnvironment => Disposer.dispose(fallbackEnvironment.getProjectEnvironment.getParentDisposable))
-
+              val fallbackEnvironment = CompilerAPI.makeEnvironment(
+                dirsForSourcesToCompile,
+                filesWithJavaExtension,
+                stdlibJars,
+                new ErrorLoggingMessageCollector,
+                report
+              )
+              val fallbackBindingContext = createBindingContext(fallbackEnvironment)
+              if (fallbackBindingContext.isFailure) {
+                Disposer.dispose(fallbackEnvironment.getProjectEnvironment.getParentDisposable)
+              }
+              fallbackBindingContext.map(fallbackEnvironment -> _)
             } else {
               Failure(exception)
             }
@@ -296,9 +297,11 @@ class Kotlin2Cpg extends X2CpgFrontend with UsesService {
               cause = Some(exception),
               logger = logger
             )
-            BindingContext.EMPTY
+            environment -> BindingContext.EMPTY
           }
           .get
+
+      val sourceFiles = gatherSourceFiles(sourceDir, config, analyzedEnvironment, v2Active)
 
       val astCreator =
         new AstCreationPass(sourceFiles, bindingContext, cpg, config.disableFileContent, report)(
@@ -308,7 +311,9 @@ class Kotlin2Cpg extends X2CpgFrontend with UsesService {
 
       new SamTypeDeclPass(cpg, astCreator.samInfoEntries())(config.schemaValidation).createAndApply()
 
-      Disposer.dispose(environment.getProjectEnvironment.getParentDisposable)
+      Seq(environment, analyzedEnvironment).distinct.foreach { usedEnvironment =>
+        Disposer.dispose(usedEnvironment.getProjectEnvironment.getParentDisposable)
+      }
 
       val kotlinAstCreatorTypes = astCreator.usedTypes()
       val javaAstCreatorTypes   = runJavaSrcInterop(cpg, config, filesWithJavaExtension, kotlinAstCreatorTypes, report)
