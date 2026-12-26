@@ -81,7 +81,8 @@ class AstCreator(
     val methodReturn = methodReturnNode(rootNode, Defines.anyTypeName)
     val declsAsts    = rootNode
       .json(ParserKeys.Decls)
-      .arr
+      .arrOpt
+      .getOrElse(List())
       .flatMap { item =>
         val node = createParserNodeInfo(item)
         astForNode(node, true)

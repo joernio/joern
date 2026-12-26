@@ -30,14 +30,13 @@ trait AstForFunctionsCreator(implicit withSchemaValidation: ValidationMode) { th
     )
     methodAstParentStack.push(methodNode_)
     scope.pushNewScope(methodNode_)
-    val receiverNode = astForReceiver(methodMetadata.receiverInfo)
-    val astForMethod =
-      methodAst(
-        methodNode_,
-        receiverNode ++ astForMethodParameter(methodMetadata.params, methodMetadata.genericTypeMethodMap),
-        astForMethodBody(funcDecl.json(ParserKeys.Body)),
-        methodReturn
-      )
+    val receiverNode  = astForReceiver(methodMetadata.receiverInfo)
+    val parameterAsts =
+      receiverNode ++ astForMethodParameter(methodMetadata.params, methodMetadata.genericTypeMethodMap)
+    val astForMethod = funcDecl.json.obj.get(ParserKeys.Body) match {
+      case Some(body) => methodAst(methodNode_, parameterAsts, astForMethodBody(body), methodReturn)
+      case None       => methodStubAst(methodNode_, parameterAsts, methodReturn)
+    }
     scope.popScope()
     methodAstParentStack.pop()
     methodMetadata.receiverInfo match {

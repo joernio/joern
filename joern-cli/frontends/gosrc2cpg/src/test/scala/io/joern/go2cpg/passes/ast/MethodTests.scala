@@ -37,6 +37,29 @@ class MethodTests extends GoCodeToCpgSuite {
     }
   }
 
+  "a function declared without a body" should {
+    val cpg = code("""
+        |package main
+        |func add(first int, second int) int
+        |func foo() int {
+        |  return add(1, 2)
+        |}
+        |""".stripMargin)
+
+    "have a method node with its parameters and return type" in {
+      val List(add) = cpg.method.name("add").l
+      add.fullName shouldBe "main.add"
+      add.signature shouldBe "main.add(int, int)int"
+      add.parameter.name.l shouldBe List("first", "second")
+      add.methodReturn.typeFullName shouldBe "int"
+      add.block.astChildren.l shouldBe List()
+    }
+
+    "not affect the other functions of the file" in {
+      cpg.method.name("foo").call.name("add").methodFullName.l shouldBe List("main.add")
+    }
+  }
+
   "Empty parameters with int return" should {
     val cpg = code("""
         |package main
