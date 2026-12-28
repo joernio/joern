@@ -892,9 +892,14 @@ trait AstForDeclarationsCreator(implicit withSchemaValidation: ValidationMode) {
     }
     registerType(typeFullName)
 
+    val annotationAsts = decl match {
+      case property: KtProperty => property.getAnnotationEntries.asScala.toSeq.map(astForAnnotationEntry)
+      case _                    => Seq.empty
+    }
+
     val node = memberNode(decl, name, shortenCode(name), typeFullName)
     scope.addToScope(name, node)
-    Ast(node)
+    Ast(node).withChildren(annotationAsts)
   }
 
 }
