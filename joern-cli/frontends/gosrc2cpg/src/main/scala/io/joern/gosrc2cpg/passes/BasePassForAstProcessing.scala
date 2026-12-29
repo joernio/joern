@@ -10,7 +10,7 @@ import io.shiftleft.codepropertygraph.generated.Cpg
 import io.shiftleft.passes.ForkJoinParallelCpgPass
 import org.slf4j.{Logger, LoggerFactory}
 
-import java.nio.file.Path
+import java.nio.file.{Path, Paths}
 import scala.util.control.NonFatal
 
 abstract class BasePassForAstProcessing(
@@ -25,9 +25,10 @@ abstract class BasePassForAstProcessing(
   protected val logger: Logger                = LoggerFactory.getLogger(classOf[BasePassForAstProcessing])
   override def generateParts(): Array[String] = astFiles.toArray
   override def runOnPart(diffGraph: DiffGraphBuilder, ast: String): Unit = {
-    val relativeFileName = SourceFiles.toRelativePath(ast, tmpDir.toString).replace(".json", "")
+    val relativeFileName = SourceFiles.toRelativePath(ast, tmpDir.toString).stripSuffix(".json")
     try {
-      processAst(diffGraph, new AstCreator(ast, relativeFileName, goMod, goGlobal)(config.schemaValidation))
+      val sourceFile = Paths.get(config.inputPath).resolve(relativeFileName)
+      processAst(diffGraph, new AstCreator(ast, relativeFileName, goMod, goGlobal, sourceFile)(config.schemaValidation))
     } catch
       case NonFatal(exception) =>
         problems.warn(

@@ -89,7 +89,6 @@ object ParserKeys {
   val Names           = "Names"
   val NodeColNo       = "node_col_no"
   val NodeColEndNo    = "node_col_no_end"
-  val NodeFileName    = "node_filename"
   val NodeId          = "node_id"
   val NodeLineNo      = "node_line_no"
   val NodeLineEndNo   = "node_line_no_end"

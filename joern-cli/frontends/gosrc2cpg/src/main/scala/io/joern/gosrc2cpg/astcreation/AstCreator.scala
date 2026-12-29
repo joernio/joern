@@ -15,14 +15,15 @@ import org.slf4j.{Logger, LoggerFactory}
 import io.shiftleft.codepropertygraph.generated.DiffGraphBuilder
 import ujson.Value
 
-import java.nio.file.Paths
+import java.nio.file.{Path, Paths}
 import scala.collection.mutable
 
 class AstCreator(
   val jsonAstFilePath: String,
   val relPathFileName: String,
   val goMod: GoModHelper,
-  val goGlobal: GoGlobal
+  val goGlobal: GoGlobal,
+  sourceFile: Path
 )(implicit withSchemaValidation: ValidationMode)
     extends AstCreatorBase[BaseNodeInfo[?], AstCreator](relPathFileName)
     with AstCreatorHelper
@@ -39,10 +40,10 @@ class AstCreator(
     with DependencySrcProcessor
     with AstGenNodeBuilder[AstCreator] {
 
-  protected val logger: Logger                                   = LoggerFactory.getLogger(classOf[AstCreator])
-  val parserResult                                               = GoAstJsonParser.readFile(Paths.get(jsonAstFilePath))
-  protected val methodAstParentStack: Stack[NewNode]             = new Stack()
-  protected val scope: Scope[String, (NewNode, String), NewNode] = new Scope()
+  protected val logger: Logger                       = LoggerFactory.getLogger(classOf[AstCreator])
+  val parserResult                                   = GoAstJsonParser.readFile(Paths.get(jsonAstFilePath), sourceFile)
+  protected val methodAstParentStack: Stack[NewNode] = new Stack()
+  protected val scope: Scope[String, (NewNode, String), NewNode]     = new Scope()
   protected val aliasToNameSpaceMapping: mutable.Map[String, String] = mutable.Map.empty
   protected val lineNumberMapping: Map[Int, String]                  = positionLookupTables
   protected val declaredPackageName   = parserResult.json(ParserKeys.Name)(ParserKeys.Name).str
