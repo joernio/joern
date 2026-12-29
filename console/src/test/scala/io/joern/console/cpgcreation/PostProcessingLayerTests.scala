@@ -15,6 +15,7 @@ class PostProcessingLayerTests extends AnyWordSpec with Matchers {
   private val root          = Path.of("")
   private val typeRecovery  = FrontendConfig().withArgs(Seq(s"--${javasrc2cpg.ParameterNames.EnableTypeRecovery}"))
   private val generatorsFor = List(
+    (Languages.NEWC, CCpgGenerator(FrontendConfig(), root), "c2cpg-postprocessing"),
     (Languages.JAVASRC, JavaSrcCpgGenerator(typeRecovery, root), "javasrc2cpg-postprocessing"),
     (Languages.JSSRC, JsSrcCpgGenerator(FrontendConfig(), root), "jssrc2cpg-postprocessing"),
     (Languages.PHP, PhpCpgGenerator(FrontendConfig(), root), "php2cpg-postprocessing"),
@@ -50,9 +51,9 @@ class PostProcessingLayerTests extends AnyWordSpec with Matchers {
 
     "leave the CPG alone for a frontend without a post-processing layer" in {
       val cpg = Cpg.empty
-      new MetaDataPass(cpg, Languages.C, root.toString).createAndApply()
+      new MetaDataPass(cpg, Languages.GOLANG, root.toString).createAndApply()
 
-      CCpgGenerator(FrontendConfig(), root).applyPostProcessingPasses(cpg)
+      GoCpgGenerator(FrontendConfig(), root).applyPostProcessingPasses(cpg)
 
       Overlays.appliedOverlays(cpg) shouldBe empty
       cpg.close()

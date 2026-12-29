@@ -1,6 +1,8 @@
 package io.joern.console.cpgcreation
 
 import io.joern.console.FrontendConfig
+import io.joern.x2cpg.frontendspecific.c2cpg
+import io.shiftleft.semanticcpg.layers.LayerCreator
 
 import java.nio.file.Path
 import scala.util.Try
@@ -22,4 +24,6 @@ case class CCpgGenerator(config: FrontendConfig, rootPath: Path) extends CpgGene
     command.toFile.exists
 
   override def isJvmBased = true
+
+  override protected def postProcessingLayer: Option[LayerCreator] = Some(new c2cpg.CPostProcessing)
 }

@@ -1,7 +1,8 @@
 package io.joern.c2cpg.astcreation
 
 import io.joern.x2cpg.{Ast, Defines as X2CpgDefines}
-import io.shiftleft.codepropertygraph.generated.nodes.ExpressionNew
+import io.joern.x2cpg.frontendspecific.c2cpg.Defines.{CalledDeclarationTag, DynamicTypeTag}
+import io.shiftleft.codepropertygraph.generated.nodes.{ExpressionNew, NewCall}
 import io.shiftleft.codepropertygraph.generated.{ControlStructureTypes, DispatchTypes, EvaluationStrategies, Operators}
 import org.apache.commons.lang3.StringUtils
 import org.eclipse.cdt.core.dom.ast.*
@@ -13,6 +14,7 @@ import org.eclipse.cdt.internal.core.dom.parser.c.{
   CFunctionType,
   CPointerType
 }
+import org.eclipse.cdt.internal.core.dom.parser.ASTQueries
 import org.eclipse.cdt.internal.core.dom.parser.cpp.semantics.EvalFunctionCall
 import org.eclipse.cdt.internal.core.dom.parser.cpp.{
   CPPASTFoldExpression,
@@ -245,6 +247,9 @@ trait AstForExpressionsCreator { this: AstCreator =>
       case Some(_: IPointerType)                => createPointerCallAst(call, safeGetExpressionType(call))
       case Some(functionType: ICPPFunctionType) =>
         functionNameExpr match {
+          case idExpr: CPPASTIdExpression if implicitThisCall(idExpr).isDefined =>
+            val (method, thisTpe, classFullName) = implicitThisCall(idExpr).get
+            astForImplicitThisCall(call, idExpr, method, functionType, thisTpe, classFullName)
           case idExpr: CPPASTIdExpression if safeGetBinding(idExpr).exists(_.isInstanceOf[ICPPFunction]) =>
             val function  = idExpr.getName.getBinding.asInstanceOf[ICPPFunction]
             val name      = replaceOperator(StringUtils.normalizeSpace(idExpr.getName.getLastName.toString))
@@ -281,15 +286,24 @@ trait AstForExpressionsCreator { this: AstCreator =>
 
             val method    = fieldRefExpr.getFieldName.getBinding.asInstanceOf[ICPPMethod]
             val constFlag = safeCdtCall(method.getType).map(constSuffix).getOrElse("")
+            // [class.virtual]: a member call with a qualified name (`p->A::f()`) calls the member function it names,
+            // so it is a static call of that function
+            val qualified = fieldRefExpr.getFieldName.isInstanceOf[ICPPASTQualifiedName]
             // TODO This wont do if the name is a reference.
             val name =
-              stripTemplateTags(replaceOperator(StringUtils.normalizeSpace(fieldRefExpr.getFieldName.toString)))
-            val signature     = s"${functionTypeToSignature(functionType)}$constFlag"
-            val classFullName = safeGetType(fieldRefExpr.getFieldOwnerType)
-            val fullName      = s"$classFullName.$name:$signature"
+              stripTemplateTags(
+                replaceOperator(StringUtils.normalizeSpace(fieldRefExpr.getFieldName.getLastName.toString))
+              )
+            val signature = s"${functionTypeToSignature(functionType)}$constFlag"
+            // the class of the member function that name lookup finds, which can be a base of the receiver's class
+            val declaringClassFullName = safeCdtCall(method.getClassOwner).map(safeGetType).filter(_ != Defines.Any)
+            val classFullName          =
+              if (qualified) declaringClassFullName.getOrElse(Defines.Any)
+              else safeGetType(fieldRefExpr.getFieldOwnerType)
+            val fullName = s"$classFullName.$name:$signature"
 
             val (dispatchType, receiver) =
-              if (isVirtual(method)) {
+              if (isVirtual(method) && !qualified) {
                 (DispatchTypes.DYNAMIC_DISPATCH, Some(instanceAst))
               } else {
                 (DispatchTypes.STATIC_DISPATCH, None)
@@ -303,6 +317,10 @@ trait AstForExpressionsCreator { this: AstCreator =>
               Some(signature),
               Some(registerType(safeGetExpressionType(call)))
             )
+            if (dispatchType == DispatchTypes.DYNAMIC_DISPATCH) {
+              tagCalledDeclaration(callCpgNode, declaringClassFullName.map(owner => s"$owner.$name:$signature"))
+              if (isThis(fieldRefExpr.getFieldOwner)) tagDynamicType(callCpgNode, call)
+            }
             createCallAst(callCpgNode, args, base = Some(instanceAst), receiver)
           case _ =>
             astForCppCallExpressionUntyped(call)
@@ -358,12 +376,122 @@ trait AstForExpressionsCreator { this: AstCreator =>
               Some(functionSignature),
               Some(registerType(safeGetExpressionType(call)))
             )
+            if (dispatchType == DispatchTypes.DYNAMIC_DISPATCH) {
+              val declaringClassFullName = safeCdtCall(evaluation.getOverload).collect { case method: ICPPMethod =>
+                safeCdtCall(method.getClassOwner).map(safeGetType).filter(_ != Defines.Any)
+              }.flatten
+              tagCalledDeclaration(
+                callCpgNode,
+                declaringClassFullName.map(owner => s"$owner.$operatorName:$functionSignature")
+              )
+              if (isThis(functionNameExpr)) tagDynamicType(callCpgNode, call)
+            }
             val instanceAst = astForExpression(functionNameExpr)
             val args        = call.getArguments.toList.map(a => astForNode(a))
             createCallAst(callCpgNode, args, base = Some(instanceAst), receiver = Some(instanceAst))
         }
       case _ => astForCppCallExpressionUntyped(call)
     }
+  }
+
+  /** Tags the virtual call with the member function that CDT's name lookup finds for it, where that is a member of
+    * another class than the call's full name names. The call keeps its full name, after the receiver's class.
+    */
+  private def tagCalledDeclaration(call: NewCall, declarationFullName: Option[String]): Unit = {
+    declarationFullName.filter(_ != call.methodFullName).foreach { declaration =>
+      nodeTags.addOne((call, CalledDeclarationTag, declaration))
+    }
+  }
+
+  /** Returns the virtual member function an unqualified call names, the type of `this` and the full name of its class,
+    * where the call is in a member function or in a lambda in one.
+    */
+  private def implicitThisCall(idExpr: CPPASTIdExpression): Option[(ICPPMethod, String, String)] = {
+    safeGetBinding(idExpr) match {
+      case Some(method: ICPPMethod) if !idExpr.getName.isInstanceOf[ICPPASTQualifiedName] && isVirtual(method) =>
+        for {
+          (_, thisTpe)  <- scope.lookupVariable(Defines.This)
+          classType     <- enclosingMemberClass(idExpr)
+          classFullName <- Option(safeGetType(classType)).filter(_ != Defines.Any)
+        } yield (method, thisTpe, classFullName)
+      case _ => None
+    }
+  }
+
+  /** Tags the virtual call, whose object is `this`, with the class of the constructor or destructor it is in: while a
+    * constructor or destructor runs, the object's dynamic type is its class ([class.cdtor]/4). A lambda's body may run
+    * after it, so a call in one is not tagged.
+    */
+  private def tagDynamicType(call: NewCall, node: IASTNode): Unit = {
+    @tailrec
+    def enclosingClass(current: IASTNode): Option[String] = current match {
+      case null | _: ICPPASTLambdaExpression  => None
+      case definition: IASTFunctionDefinition =>
+        safeGetBinding(ASTQueries.findInnermostDeclarator(definition.getDeclarator).getName) match {
+          case Some(method: ICPPMethod) if method.isInstanceOf[ICPPConstructor] || method.isDestructor =>
+            safeCdtCall(method.getClassOwner).map(safeGetType).filter(_ != Defines.Any)
+          case _ => None
+        }
+      case other => enclosingClass(other.getParent)
+    }
+    enclosingClass(node).foreach(classFullName => nodeTags.addOne((call, DynamicTypeTag, classFullName)))
+  }
+
+  @tailrec
+  private def isThis(expression: IASTExpression): Boolean = expression match {
+    case literal: IASTLiteralExpression => literal.getKind == IASTLiteralExpression.lk_this
+    case unary: IASTUnaryExpression
+        if unary.getOperator == IASTUnaryExpression.op_bracketedPrimary ||
+          unary.getOperator == IASTUnaryExpression.op_star =>
+      isThis(unary.getOperand)
+    case _ => false
+  }
+
+  /** Returns the class of the member function the node is in, through any lambdas: the class of the object `this`
+    * points to there.
+    */
+  @tailrec
+  private def enclosingMemberClass(node: IASTNode): Option[ICPPClassType] = node match {
+    case null                               => None
+    case definition: IASTFunctionDefinition =>
+      safeGetBinding(ASTQueries.findInnermostDeclarator(definition.getDeclarator).getName) match {
+        case Some(method: ICPPMethod) => safeCdtCall(method.getClassOwner)
+        case _                        => None
+      }
+    case other => enclosingMemberClass(other.getParent)
+  }
+
+  /** [class.mfct.non.static]/2: in a member function, an unqualified call of a member function names it through
+    * `(*this)`, so a call of a virtual one dispatches as `this->f()` does, and is built the same way.
+    */
+  private def astForImplicitThisCall(
+    call: ICPPASTFunctionCallExpression,
+    idExpr: CPPASTIdExpression,
+    method: ICPPMethod,
+    functionType: ICPPFunctionType,
+    thisTpe: String,
+    classFullName: String
+  ): Ast = {
+    val constFlag = safeCdtCall(method.getType).map(constSuffix).getOrElse("")
+    val name      = stripTemplateTags(replaceOperator(StringUtils.normalizeSpace(idExpr.getName.getLastName.toString)))
+    val signature = s"${functionTypeToSignature(functionType)}$constFlag"
+    val declaringClassFullName = safeCdtCall(method.getClassOwner).map(safeGetType).filter(_ != Defines.Any)
+    val callCpgNode            = callNode(
+      call,
+      code(call),
+      name,
+      s"$classFullName.$name:$signature",
+      DispatchTypes.DYNAMIC_DISPATCH,
+      Some(signature),
+      Some(registerType(safeGetExpressionType(call)))
+    )
+    tagCalledDeclaration(callCpgNode, declaringClassFullName.map(owner => s"$owner.$name:$signature"))
+    tagDynamicType(callCpgNode, call)
+    val thisIdentifier = identifierNode(idExpr, Defines.This, Defines.This, thisTpe)
+    scope.addVariableReference(Defines.This, thisIdentifier, thisTpe, EvaluationStrategies.BY_SHARING)
+    val instanceAst = Ast(thisIdentifier)
+    val args        = call.getArguments.toList.map(astForNode)
+    createCallAst(callCpgNode, args, base = Some(instanceAst), receiver = Some(instanceAst))
   }
 
   private def astForCppCallExpressionUntyped(call: ICPPASTFunctionCallExpression): Ast = {
