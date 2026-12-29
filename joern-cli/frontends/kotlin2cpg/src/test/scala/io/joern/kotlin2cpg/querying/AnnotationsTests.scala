@@ -631,4 +631,37 @@ class AnnotationsTests extends KotlinCode2CpgFixture(withOssDataflow = false) {
       }
     }
   }
+
+  "CPG for code with annotated body properties" should {
+    val cpg = code("""
+        |package mypkg
+        |
+        |annotation class Marker
+        |
+        |class Holder {
+        |    @Marker
+        |    val body: String = ""
+        |
+        |    @field:Marker
+        |    var title: String = ""
+        |}
+        |
+        |object Config {
+        |    @Deprecated("x")
+        |    val legacy = 1
+        |}
+        |
+        |interface Api {
+        |    @Marker
+        |    val name: String
+        |}
+        |""".stripMargin)
+
+    "contain an ANNOTATION node attached to each annotated MEMBER node" in {
+      cpg.member.nameExact("body").annotation.fullName.l shouldBe List("mypkg.Marker")
+      cpg.member.nameExact("title").annotation.fullName.l shouldBe List("mypkg.Marker")
+      cpg.member.nameExact("legacy").annotation.name.l shouldBe List("Deprecated")
+      cpg.member.nameExact("name").annotation.fullName.l shouldBe List("mypkg.Marker")
+    }
+  }
 }
