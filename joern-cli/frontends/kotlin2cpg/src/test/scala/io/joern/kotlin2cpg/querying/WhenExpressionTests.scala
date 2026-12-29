@@ -2,7 +2,7 @@ package io.joern.kotlin2cpg.querying
 
 import io.joern.kotlin2cpg.testfixtures.KotlinCode2CpgFixture
 import io.shiftleft.codepropertygraph.generated.{DispatchTypes, NodeTypes, Operators}
-import io.shiftleft.codepropertygraph.generated.nodes.{Block, Call, Identifier, Literal}
+import io.shiftleft.codepropertygraph.generated.nodes.{Block, Call, Identifier, Literal, Local, TypeRef}
 import io.shiftleft.semanticcpg.language.*
 
 class WhenExpressionTests extends KotlinCode2CpgFixture(withOssDataflow = false) {
@@ -161,18 +161,113 @@ class WhenExpressionTests extends KotlinCode2CpgFixture(withOssDataflow = false)
       cpg.unknown.codeExact("in", "!in").l shouldBe empty
     }
 
-    "should contain one block per entry with the range call and the literal" in {
+    "should contain one block per entry with the `in` call and the literal" in {
       val whenCalls = cpg.call("<operator>.when").l
       whenCalls.code.l shouldBe List("<operator>.when")
       val entries = whenCalls.head.argument.l
       entries.map(_.astChildren.map(child => s"${child.label}:${child.code}").toList) shouldBe List(
         List(s"${NodeTypes.IDENTIFIER}:x"),
-        List(s"${NodeTypes.CALL}:1..10", s"${NodeTypes.LITERAL}:1"),
-        List(s"${NodeTypes.CALL}:20..30", s"${NodeTypes.LITERAL}:2"),
+        List(s"${NodeTypes.CALL}:in 1..10", s"${NodeTypes.LITERAL}:1"),
+        List(s"${NodeTypes.CALL}:!in 20..30", s"${NodeTypes.LITERAL}:2"),
         List(s"${NodeTypes.LITERAL}:3")
       )
-      entries(1).astChildren.isCall.methodFullName.l shouldBe List(Operators.range)
-      entries(2).astChildren.isCall.methodFullName.l shouldBe List(Operators.range)
+      entries(1).astChildren.isCall.methodFullName.l shouldBe List(Operators.in)
+      entries(2).astChildren.isCall.methodFullName.l shouldBe List(Operators.notIn)
+      entries(1).astChildren.isCall.argument.isCall.methodFullName.l shouldBe List(Operators.range)
+      entries(2).astChildren.isCall.argument.isCall.methodFullName.l shouldBe List(Operators.range)
+    }
+  }
+
+  "CPG for a `when` statement with `in`, `!in`, `is` and `!is` conditions" should {
+    val cpg = code("""
+        |package mypkg
+        |
+        |fun f(x: Any, n: Int) {
+        |  when (n) {
+        |    in 1..5 -> println("a")
+        |    !in 6..9 -> println("b")
+        |    else -> println("c")
+        |  }
+        |  when (x) {
+        |    is String -> println("d")
+        |    !is Int -> println("e")
+        |    else -> println("f")
+        |  }
+        |}
+        |""".stripMargin)
+
+    "lower them to calls with the subject as first argument" in {
+      val List(inCall)    = cpg.call.methodFullNameExact(Operators.in).l
+      val List(notInCall) = cpg.call.methodFullNameExact(Operators.notIn).l
+      List(inCall, notInCall).map(_.code) shouldBe List("in 1..5", "!in 6..9")
+      List(inCall, notInCall).foreach { call =>
+        val List(subject: Identifier, range: Call) = call.argument.l: @unchecked
+        subject.code shouldBe "n"
+        subject.argumentIndex shouldBe 1
+        range.methodFullName shouldBe Operators.range
+        range.argumentIndex shouldBe 2
+      }
+
+      val isCalls = cpg.call.methodFullNameExact(Operators.is).l.sortBy(_.code)
+      isCalls.map(_.code) shouldBe List("!is Int", "is String")
+      isCalls.foreach { isCall =>
+        val List(subject: Identifier, typeRef: TypeRef) = isCall.argument.l: @unchecked
+        subject.code shouldBe "x"
+        subject.argumentIndex shouldBe 1
+        typeRef.argumentIndex shouldBe 2
+      }
+      cpg.typeRef.code.l.sorted shouldBe List("Int", "String")
+    }
+  }
+
+  "CPG for `when` with a call as subject" should {
+    val cpg = code("""
+        |package mypkg
+        |
+        |fun g(): Int = 1
+        |
+        |fun f() {
+        |  when (g()) {
+        |    in 1..5 -> println("a")
+        |    else -> println("b")
+        |  }
+        |  val v = when (g()) {
+        |    is Int -> 1
+        |    else -> 2
+        |  }
+        |  println(v)
+        |}
+        |""".stripMargin)
+
+    "evaluate the subject once into a temporary local used by the conditions" in {
+      cpg.method.nameExact("f").call.nameExact("g").size shouldBe 2
+      cpg.method.nameExact("f").local.name("tmp_.*").size shouldBe 2
+      cpg.method.nameExact("f").call.nameExact(Operators.assignment).where(_.argument(1).code("tmp_.*")).size shouldBe 2
+
+      val operands = cpg.call.methodFullNameExact(Operators.in, Operators.is).argument(1).isIdentifier.l
+      operands.size shouldBe 2
+      operands.foreach { operand =>
+        operand.name should startWith("tmp_")
+        operand.refsTo.l.collect { case local: Local => local.name } shouldBe List(operand.name)
+      }
+    }
+  }
+
+  "CPG for a `when` without subject and with several conditions in one entry" should {
+    val cpg = code("""
+        |package mypkg
+        |
+        |fun f(a: Boolean, b: Boolean): Int {
+        |  return when {
+        |    a, b -> 1
+        |    else -> 2
+        |  }
+        |}
+        |""".stripMargin)
+
+    "combine the conditions with `<operator>.logicalOr`" in {
+      val List(orCall) = cpg.call.methodFullNameExact(Operators.logicalOr).l
+      orCall.argument.code.l shouldBe List("a", "b")
     }
   }
 

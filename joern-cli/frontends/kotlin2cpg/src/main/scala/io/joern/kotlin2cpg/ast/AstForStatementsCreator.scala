@@ -19,12 +19,15 @@ import org.jetbrains.kotlin.psi.KtDoWhileExpression
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtForExpression
 import org.jetbrains.kotlin.psi.KtIfExpression
+import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtPsiUtil
+import org.jetbrains.kotlin.psi.KtThisExpression
 import org.jetbrains.kotlin.psi.KtThrowExpression
 import org.jetbrains.kotlin.psi.KtTryExpression
 import org.jetbrains.kotlin.psi.KtWhenConditionInRange
+import org.jetbrains.kotlin.psi.KtWhenConditionIsPattern
 import org.jetbrains.kotlin.psi.KtWhenConditionWithExpression
 import org.jetbrains.kotlin.psi.KtWhenEntry
 import org.jetbrains.kotlin.psi.KtWhenExpression
@@ -315,9 +318,9 @@ trait AstForStatementsCreator(implicit withSchemaValidation: ValidationMode) {
   }
 
   private def astForWhenAsStatement(expr: KtWhenExpression): Ast = {
-    val astForSubject = Option(expr.getSubjectExpression) match {
+    val (subjectAsts, subjectRef) = astsForWhenSubject(expr)
+    val astForSubject             = Option(expr.getSubjectExpression) match {
       case Some(subjectExpression) =>
-        val subjectAsts = astsForExpression(subjectExpression)
         subjectExpression match {
           case property: KtProperty =>
             val block = blockNode(property, "", "")
@@ -336,7 +339,7 @@ trait AstForStatementsCreator(implicit withSchemaValidation: ValidationMode) {
 
     val astsForEntries =
       withIndex(expr.getEntries.asScala.toList) { (e, idx) =>
-        astsForWhenEntry(e, idx)
+        astsForWhenEntry(e, idx, subjectRef)
       }.flatten
 
     val switchBlockNode = blockNode(expr, expr.getEntries.asScala.map(_.getText).mkString("\n"), TypeConstants.Any)
@@ -357,26 +360,18 @@ trait AstForStatementsCreator(implicit withSchemaValidation: ValidationMode) {
   def astForWhenAsExpression(expr: KtWhenExpression): Ast = {
     val callNode = operatorCallNode(expr, "<operator>.when", "<operator>.when", None)
 
-    val subjectExpressionAsts = Option(expr.getSubjectExpression) match {
-      case Some(subjectExpression) => astsForExpression(subjectExpression)
-      case _                       =>
-        logger.warn(s"Subject Expression empty in this file '$relativizedPath'.")
-        Seq.empty
+    if (expr.getSubjectExpression == null) {
+      logger.warn(s"Subject Expression empty in this file '$relativizedPath'.")
     }
-    val subjectBlock    = blockNode(expr.getSubjectExpression, "", "")
-    val subjectBlockAst = blockAst(subjectBlock, subjectExpressionAsts.toList)
+    val (subjectExpressionAsts, subjectRef) = astsForWhenSubject(expr)
+    val subjectBlock                        = blockNode(expr.getSubjectExpression, "", "")
+    val subjectBlockAst                     = blockAst(subjectBlock, subjectExpressionAsts.toList)
 
     val argAsts = expr.getEntries.asScala.toList.map { e =>
       val block         = blockNode(e, "", "")
-      val conditionAsts = e.getConditions.toList.flatMap {
-        case cond: KtWhenConditionWithExpression =>
-          astsForExpression(cond.getExpression)
-        case cond: KtWhenConditionInRange =>
-          astsForExpression(cond.getRangeExpression)
-        case _ => Seq.empty
-      }
-      val bodyAsts = astsForExpression(e.getExpression)
-      blockAst(block, conditionAsts ++ bodyAsts)
+      val conditionAsts = astsForWhenConditions(e, subjectRef)
+      val bodyAsts      = astsForExpression(e.getExpression)
+      blockAst(block, (conditionAsts ++ bodyAsts).toList)
     }
     callAst(callNode, List(subjectBlockAst) ++ argAsts)
   }
@@ -391,24 +386,24 @@ trait AstForStatementsCreator(implicit withSchemaValidation: ValidationMode) {
     // we need for nested Operators.conditional construction.
     expr.getEntries.asScala.reverse.foreach { entry =>
       entry.getConditions.headOption match {
-        // The other KtWhenCondition implementations are not generated
-        // we have smoke tests for those.
-        case Some(cond: KtWhenConditionWithExpression) =>
-          val condAst = astsForExpression(cond.getExpression).head
-
-          val entryExpr    = entry.getExpression
-          val entryExprAst = astsForExpression(entryExpr).head
-
-          val callNode =
-            operatorCallNode(cond, Operators.conditional, Operators.conditional, Some(typeFullName))
-
-          val newElseAst = callAst(callNode, Seq(condAst, entryExprAst, elseAst))
-          elseAst = newElseAst
         case Some(cond) =>
-          logger.debug(
-            s"Creating empty AST node for unknown condition expression `${cond.getClass}` with text `${cond.getText}`."
-          )
-          Seq(Ast(unknownNode(expr, Option(expr).map(_.getText).getOrElse(Constants.CodePropUndefinedValue))))
+          // Comma-separated conditions of one entry are alternatives.
+          val condAst = astsForWhenConditions(entry, None)
+            .reduceLeftOption { (lhs, rhs) =>
+              val orNode = operatorCallNode(
+                entry,
+                entry.getConditions.map(_.getText).mkString(", "),
+                Operators.logicalOr,
+                Some(TypeConstants.JavaLangBoolean)
+              )
+              callAst(orNode, Seq(lhs, rhs))
+            }
+            .getOrElse(Ast(unknownNode(cond, code(cond))))
+
+          val entryExprAst = astsForExpression(entry.getExpression).head
+          val callNode     =
+            operatorCallNode(cond, Operators.conditional, Operators.conditional, Some(typeFullName))
+          elseAst = callAst(callNode, Seq(condAst, entryExprAst, elseAst))
         case None =>
           // This is the 'else' branch of 'when'.
           // and thus first in reverse order, if exists
@@ -416,6 +411,81 @@ trait AstForStatementsCreator(implicit withSchemaValidation: ValidationMode) {
       }
     }
     elseAst
+  }
+
+  // Lowers the conditions of one `when` entry. Shared by the statement, value and subject-less forms.
+  private def astsForWhenConditions(entry: KtWhenEntry, subjectRef: Option[() => Ast]): Seq[Ast] = {
+    lazy val booleanType = Some(registerType(TypeConstants.JavaLangBoolean))
+    entry.getConditions.toSeq.flatMap {
+      case cond: KtWhenConditionWithExpression =>
+        astsForExpression(cond.getExpression)
+      case cond: KtWhenConditionInRange =>
+        val operator = if (cond.isNegated) Operators.notIn else Operators.in
+        val args     = subjectRef.map(_.apply()).toSeq ++ astsForExpression(cond.getRangeExpression)
+        Seq(callAst(operatorCallNode(cond, code(cond), operator, booleanType), args))
+      case cond: KtWhenConditionIsPattern =>
+        val typeAst = Option(cond.getTypeReference)
+          .map(astForTypeReference)
+          .getOrElse(Ast(unknownNode(cond, code(cond))))
+        val args = subjectRef.map(_.apply()).toSeq :+ typeAst
+        Seq(callAst(operatorCallNode(cond, code(cond), Operators.is, booleanType), args))
+      case cond =>
+        logger.debug(
+          s"Creating empty AST node for unknown condition expression `${cond.getClass}` with text `${cond.getText}`."
+        )
+        Seq(Ast(unknownNode(cond, code(cond))))
+    }
+  }
+
+  // Lowers the subject of a `when`, together with a factory for fresh references to it, as `in`/`is` conditions need
+  // the subject as an operand and an AST node cannot be shared.
+  private def astsForWhenSubject(expr: KtWhenExpression): (Seq[Ast], Option[() => Ast]) = {
+    Option(expr.getSubjectExpression) match {
+      case None          => (Seq.empty, None)
+      case Some(subject) =>
+        val subjectAsts = astsForExpression(subject)
+        val hasInOrIs   = expr.getEntries.asScala.exists(_.getConditions.exists {
+          case _: KtWhenConditionInRange | _: KtWhenConditionIsPattern => true
+          case _                                                       => false
+        })
+        subject match {
+          case property: KtProperty =>
+            (subjectAsts, Some(subjectRefForProperty(property)))
+          case _: KtNameReferenceExpression | _: KtThisExpression =>
+            val subjectAst = subjectAsts.lastOption.getOrElse(Ast(unknownNode(subject, code(subject))))
+            val ref        = () =>
+              subjectAst.root
+                .collect { case node: AstNodeNew => subjectAst.subTreeCopy(node) }
+                .getOrElse(subjectAst)
+            (subjectAsts, Some(ref))
+          case _ if hasInOrIs && subjectAsts.nonEmpty =>
+            subjectInTmpLocal(subject, subjectAsts)
+          case _ =>
+            (subjectAsts, None)
+        }
+    }
+  }
+
+  private def subjectRefForProperty(property: KtProperty): () => Ast = {
+    val name         = Option(property.getName).getOrElse(Constants.CodePropUndefinedValue)
+    val typeFullName = Option(property.getTypeReference)
+      .flatMap(bindingUtils.getTypeRefType)
+      .flatMap(nameRenderer.typeFullName)
+      .orElse(Option(property.getInitializer).flatMap(exprTypeFullName))
+      .getOrElse(TypeConstants.Any)
+    () => astWithRefEdgeMaybe(name, identifierNode(property, name, name, registerType(typeFullName)))
+  }
+
+  private def subjectInTmpLocal(subject: KtExpression, subjectAsts: Seq[Ast]): (Seq[Ast], Option[() => Ast]) = {
+    val tmpName      = s"${Constants.TmpLocalPrefix}${tmpKeyPool.next}"
+    val typeFullName = registerType(exprTypeFullName(subject).getOrElse(TypeConstants.Any))
+    val tmpLocal     = localNode(subject, tmpName, shortenCode(tmpName), typeFullName)
+    scope.addToScope(tmpName, tmpLocal)
+    val tmpRef         = () => astWithRefEdgeMaybe(tmpName, identifierNode(subject, tmpName, tmpName, typeFullName))
+    val assignmentNode =
+      operatorCallNode(subject, shortenCode(s"$tmpName = ${subject.getText}"), Operators.assignment, None)
+    val assignmentAst = callAst(assignmentNode, Seq(tmpRef(), subjectAsts.last))
+    (subjectAsts.dropRight(1) ++ Seq(Ast(tmpLocal), assignmentAst), Some(tmpRef))
   }
 
   def astForWhen(expr: KtWhenExpression, annotations: Seq[KtAnnotationEntry] = Seq()): Ast = {
@@ -432,14 +502,14 @@ trait AstForStatementsCreator(implicit withSchemaValidation: ValidationMode) {
     outAst.withChildren(annotations.map(astForAnnotationEntry))
   }
 
-  private def astsForWhenEntry(entry: KtWhenEntry, argIdx: Int): Seq[Ast] = {
-    // TODO: get all conditions with entry.getConditions()
+  private def astsForWhenEntry(entry: KtWhenEntry, argIdx: Int, subjectRef: Option[() => Ast]): Seq[Ast] = {
     val name =
       if (entry.getElseKeyword == null) s"${Constants.CaseNodePrefix}$argIdx"
       else Constants.DefaultCaseNode
-    val jumpNode = jumpTargetNode(entry, name, code(entry), Some(Constants.CaseNodeParserTypeName))
-    val exprAsts = astsForExpression(entry.getExpression)
-    Seq(Ast(jumpNode), wrapMultipleInBlock(exprAsts, line(entry.getExpression)))
+    val jumpNode      = jumpTargetNode(entry, name, code(entry), Some(Constants.CaseNodeParserTypeName))
+    val conditionAsts = astsForWhenConditions(entry, subjectRef)
+    val exprAsts      = astsForExpression(entry.getExpression)
+    Seq(Ast(jumpNode)) ++ conditionAsts ++ Seq(wrapMultipleInBlock(exprAsts, line(entry.getExpression)))
   }
 
   private def astForTryAsStatement(expr: KtTryExpression): Ast = {
