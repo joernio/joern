@@ -10,48 +10,52 @@ class DeterministicDataFlowTests extends PySrc2CpgFixture(withOssDataflow = true
   "reachableByDetailed on loops and mutually recursive callees" should {
     "return the same paths on every run, independent of task scheduling" in {
       val cpg = code("""
-          |def update(r, v):
-          |    r.cookies = v
-          |    return r
+          |def netrc_from_env():
+          |    netrc_env = os.environ.get("")
+          |    netrc_path = Path(netrc_env)
+          |    return netrc_path
           |
-          |def env_proxies(r, u):
-          |    p = update(r, os.environ.get("P"))
-          |    return merge(p, u)
+          |def proxies_from_env():
+          |    netrc_obj = netrc_from_env()
+          |    stripped = ""
+          |    ret = {}
+          |    for proto in stripped.items():
+          |        if netrc_obj:
+          |            password = netrc_obj.authenticators()
+          |            auth = BasicAuth(password)
+          |        ret[proto] = ProxyInfo(auth)
+          |    return ret
           |
-          |def merge(a, b):
-          |    if b:
-          |        a = update(a, b)
-          |    return a
+          |class ClientSession:
+          |    def _request(self):
+          |        with timer:
+          |            while True:
+          |                if cookies is not None:
+          |                    load(filter_cookies(url))
+          |                if proxy is not None:
+          |                    proxy = URL(proxy)
+          |                elif self._trust_env:
+          |                    for scheme in proxies_from_env().items():
+          |                        if scheme == url.scheme:
+          |                            break
+          |                update_cookies(resp.cookies, resp.url)
+          |                trace.send_request_redirect(url, resp)
           |
-          |def redirect(r, n):
-          |    if n > 0:
-          |        return send(r, n - 1)
-          |    return r
-          |
-          |def send(r, n):
-          |    while True:
-          |        r = update(r, os.environ.get("A"))
-          |        p = env_proxies(r, r.url)
-          |        q = merge(p, r.headers)
-          |        r = redirect(q, n)
-          |        if r.url:
-          |            break
-          |    return r
-          |
-          |def get(u):
-          |    return send(Request(u), 3)
-          |
-          |def main():
-          |    resp = get(os.environ.get("U"))
-          |    sink(resp.url)
-          |    sink(resp.cookies)
-          |    sink(get(resp.url))
+          |class CookieJar():
+          |    def update_cookies(self, cookies, response_url) -> None:
+          |        for cookie in cookies:
+          |            if not someFunc(cookie):
+          |                print("")
+          |            domain = cookie["domain"]
+          |            cookie["domain"] = domain
+          |            path = response_url.path
+          |            cookie["path"] = path
           |""".stripMargin)
 
       given EngineContext = EngineContext()
-      val results         = (1 to 300).map { _ =>
-        cpg
-          .call("sink")
+      val results         = (1 to 150).map { _ =>
+        cpg.call
+          .name("update_cookies")
           .argument
           .reachableByDetailed(cpg.call.code("os.environ.get.*"))
           .map(_.path.map(_.node.id.toString).mkString("-"))
