@@ -147,4 +147,41 @@ class GenericsTests extends GoCodeToCpgSuite {
       method.signature shouldBe "main.foo(int64)float32"
     }
   }
+
+  "AST Creation for a generic method with a unary type constraint" should {
+    "not fail on a tilde constraint" in {
+      val cpg = code("""
+          |package main
+          |func foo[T ~int64](value T) {}
+          |""".stripMargin)
+
+      cpg.method.name("foo").size shouldBe 1
+    }
+
+    "not fail on a union of tilde constraints" in {
+      val cpg = code("""
+          |package main
+          |func foo[T ~int64 | ~string](value T) {}
+          |""".stripMargin)
+
+      cpg.method.name("foo").size shouldBe 1
+    }
+  }
+
+  "AST Creation for a generated file with a //line directive" should {
+    "still process the file" in {
+      val cpg = code(
+        """
+          |//line app/foo/export.qtpl:1
+          |package main
+          |
+          |//line app/foo/export.qtpl:3
+          |func foo() {}
+          |""".stripMargin,
+        "app/foo/export.qtpl.go"
+      )
+
+      cpg.method.name("foo").size shouldBe 1
+    }
+  }
 }

@@ -8,20 +8,21 @@ import org.slf4j.LoggerFactory
 import ujson.Value.Value
 import upickle.default.*
 
-import java.nio.file.{Path, Paths}
+import java.nio.file.Path
 import scala.util.{Try, Success, Failure}
 
 object GoAstJsonParser {
 
   private val logger = LoggerFactory.getLogger(getClass)
 
-  def readFile(file: Path): ParserResult = {
+  /** Reads the goastgen JSON output of `sourceFile`. The `node_filename` stored in the JSON is deliberately ignored: it
+    * honours `//line` directives (e.g. in quicktemplate `.qtpl.go` files) and then does not point to `sourceFile`.
+    */
+  def readFile(file: Path, sourceFile: Path): ParserResult = {
     val jsonContent       = IOUtils.readLinesInFile(file).mkString
     val json              = ujson.read(jsonContent)
-    val fullFilePath      = json(ParserKeys.NodeFileName).str
-    val filePath          = Paths.get(fullFilePath)
-    val sourceFileContent = IOUtils.readEntireFile(filePath)
-    ParserResult(filePath.fileName, fullFilePath, json, sourceFileContent)
+    val sourceFileContent = IOUtils.readEntireFile(sourceFile)
+    ParserResult(sourceFile.fileName, sourceFile.toString, json, sourceFileContent)
   }
 
   def readModFile(file: Path): Option[GoMod] = {

@@ -222,8 +222,8 @@ trait AstForFunctionsCreator(implicit withSchemaValidation: ValidationMode) { th
     if (typeDecl.obj.contains(ParserKeys.Name)) {
       genericTypeList.addOne(typeDecl(ParserKeys.Name).str)
     } else if (typeDecl.obj.contains(ParserKeys.Op)) {
-      processGenericType(typeDecl(ParserKeys.X), genericTypeList)
-      processGenericType(typeDecl(ParserKeys.Y), genericTypeList)
+      typeDecl.obj.get(ParserKeys.X).foreach(processGenericType(_, genericTypeList))
+      typeDecl.obj.get(ParserKeys.Y).foreach(processGenericType(_, genericTypeList))
     }
   }
 }
