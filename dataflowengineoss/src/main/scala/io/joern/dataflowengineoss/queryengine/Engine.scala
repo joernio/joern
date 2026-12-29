@@ -26,14 +26,16 @@ class Engine(context: EngineContext) {
 
   private val logger: Logger                   = LoggerFactory.getLogger(this.getClass)
   private val executorService: ExecutorService = Executors.newWorkStealingPool()
-  private val completionService                =
-    new ExecutorCompletionService[TaskSummary](executorService)
+
+  /** Submitted tasks in submission order. Summaries are consumed in this order and not in completion order, so that
+    * followup tasks are started or held independently of thread timing. Tasks still run in parallel.
+    */
+  private val pendingTasks: mutable.Queue[Future[TaskSummary]] = mutable.Queue()
 
   /** All results of tasks are accumulated in this table. At the end of the analysis, we extract results from the table
     * and return them.
     */
   private val mainResultTable: mutable.Map[TaskFingerprint, List[TableEntry]] = mutable.Map()
-  private var numberOfTasksRunning: Int                                       = 0
   private val started: mutable.HashSet[TaskFingerprint]                       = mutable.HashSet[TaskFingerprint]()
   private val held: mutable.Buffer[ReachableByTask]                           = mutable.Buffer()
 
@@ -55,7 +57,7 @@ class Engine(context: EngineContext) {
 
   private def reset(): Unit = {
     mainResultTable.clear()
-    numberOfTasksRunning = 0
+    pendingTasks.clear()
     started.clear()
     held.clear()
   }
@@ -94,15 +96,13 @@ class Engine(context: EngineContext) {
     }
 
     def runUntilAllTasksAreSolved(): Unit = {
-      while (numberOfTasksRunning > 0) {
+      while (pendingTasks.nonEmpty) {
         Try {
-          completionService.take.get
+          pendingTasks.dequeue().get
         } match {
           case Success(resultsOfTask) =>
-            numberOfTasksRunning -= 1
             handleSummary(resultsOfTask)
           case Failure(exception) =>
-            numberOfTasksRunning -= 1
             logger.warn(s"SolveTask failed with exception:", exception)
             exception.printStackTrace()
         }
@@ -136,8 +136,7 @@ class Engine(context: EngineContext) {
         held ++= Vector(task)
       } else {
         started.add(task.fingerprint)
-        numberOfTasksRunning += 1
-        completionService.submit(new TaskSolver(task, context, sources))
+        pendingTasks.enqueue(executorService.submit(new TaskSolver(task, context, sources)))
       }
     }
   }
