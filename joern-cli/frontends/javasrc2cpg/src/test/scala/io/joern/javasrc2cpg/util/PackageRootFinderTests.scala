@@ -30,6 +30,19 @@ class PackageRootFinderTests extends SourceCodeFixture {
   }
 
   "the package root finder" should {
+    "find the package root for package names with digits" in {
+      val files =
+        List(("package api.v1;", "src/main/java/api/v1/A.java"), ("package api.v1;", "src/main/java/api/v1/B.java"))
+
+      rootFinderTest(files, Set("src/main/java"))
+    }
+
+    "find the package root for package names with non-ASCII letters" in {
+      val files = List(("package año.dos;", "src/main/java/año/dos/A.java"))
+
+      rootFinderTest(files, Set("src/main/java"))
+    }
+
     "find the package root for correctly structured code with a single root" in {
       val files = List(
         ("package foo;", "src/main/java/foo/A.java"),
