@@ -117,7 +117,7 @@ object SourceParser {
 
   object FileInfo {
 
-    private val PackageNameRegex: Regex = raw"package\s+([a-zA-Z$$_.]+)\s*;".r
+    private val PackageNameRegex: Regex = raw"package\s+([\p{javaJavaIdentifierPart}.]+)\s*;".r
 
     def getFileInfo(inputDir: Path, filename: String): Option[FileInfo] = {
       fileIfExists(filename).map { file =>
